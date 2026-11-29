@@ -15,8 +15,14 @@ def _safe_log(x: np.ndarray, eps: float = 1e-15) -> np.ndarray:
 # ---------- KL Divergence ----------
 
 
-def kl_divergence(Q: np.ndarray, R: np.ndarray, eps: float = 1e-15) -> float:
-    """Compute KL divergence KL(Q||R) = sum Q * log(Q/R).
+def kl_divergence(
+    Q: np.ndarray,
+    R: np.ndarray,
+    eps: float = 1e-15,
+    *,
+    row_weights: np.ndarray | None = None,
+) -> float:
+    """Compute KL divergence KL(Q||R) = sum_i w_i sum_j Q_ij * log(Q_ij/R_ij).
 
     The KL divergence measures how much Q differs from R, where R is
     the reference distribution. Uses convention 0 * log(0/x) = 0.
@@ -25,6 +31,8 @@ def kl_divergence(Q: np.ndarray, R: np.ndarray, eps: float = 1e-15) -> float:
         Q: Probability matrix of shape (N, J).
         R: Reference probability matrix of shape (N, J).
         eps: Small constant for numerical stability.
+        row_weights: Optional positive row weights of shape (N,). Defaults to
+            uniform weights of 1.
 
     Returns:
         KL divergence value (non-negative).
@@ -46,6 +54,9 @@ def kl_divergence(Q: np.ndarray, R: np.ndarray, eps: float = 1e-15) -> float:
     mask = Q > eps  # noqa: SIM300
     kl = np.zeros_like(Q)
     kl[mask] = Q[mask] * (_safe_log(Q[mask]) - _safe_log(R[mask]))
+    if row_weights is not None:
+        w = np.asarray(row_weights, dtype=np.float64)
+        return float(np.sum(w[:, None] * kl))
 
     return float(np.sum(kl))
 
@@ -103,7 +114,12 @@ def symmetrized_kl(Q: np.ndarray, R: np.ndarray, eps: float = 1e-15) -> float:
 # ---------- Feasibility & invariants ----------
 
 
-def feasibility_metrics(Q: np.ndarray, M: np.ndarray | None = None) -> dict[str, Any]:
+def feasibility_metrics(
+    Q: np.ndarray,
+    M: np.ndarray | None = None,
+    *,
+    row_weights: np.ndarray | None = None,
+) -> dict[str, Any]:
     """Compute feasibility metrics for calibrated probability matrix.
 
     Analyzes how well the probability matrix Q satisfies the row and column
@@ -114,6 +130,8 @@ def feasibility_metrics(Q: np.ndarray, M: np.ndarray | None = None) -> dict[str,
             to 1 and non-negative entries.
         M: Target column sums of shape (J,). If provided, analyzes column sum
             constraint satisfaction.
+        row_weights: Optional positive row weights of shape (N,). When provided,
+            column sums are computed as ``row_weights @ Q``.
 
     Returns:
         Dictionary containing feasibility metrics:
@@ -145,7 +163,11 @@ def feasibility_metrics(Q: np.ndarray, M: np.ndarray | None = None) -> dict[str,
     }
     if M is not None:
         M = np.asarray(M, dtype=np.float64)
-        col_sums = Q.sum(axis=0)
+        col_sums = (
+            Q.sum(axis=0)
+            if row_weights is None
+            else np.asarray(row_weights, dtype=np.float64) @ Q
+        )
         err = col_sums - M
         out["col"] = {
             "max_abs_error": float(np.max(np.abs(err))),

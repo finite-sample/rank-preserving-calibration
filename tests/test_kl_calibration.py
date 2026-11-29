@@ -475,8 +475,10 @@ class TestKLConvergenceIsJudgedOnTheMatrix:
 
         real = kl._solve_kl
 
-        def fake(R, A, M, lam, tol, verbose, *, ties):
-            Q, iterations, achieved = real(R, A, M, lam, tol, verbose, ties=ties)
+        def fake(R, A, M, lam, tol, verbose, *, ties, row_weights=None):
+            Q, iterations, achieved = real(
+                R, A, M, lam, tol, verbose, ties=ties, row_weights=row_weights
+            )
             Q = Q.copy()
             Q[0] *= 1.001  # row 0 now sums to 1.001
             return Q, iterations, achieved
@@ -639,6 +641,120 @@ class TestKLSlackProjection:
                 sum_target=1.0,
                 weights=np.array([1, 2, 3]),
             )
+
+
+class TestRowWeights:
+    """Weighted poststratification / survey calibration via row_weights."""
+
+    def test_weighted_kl_matches_replicated_rows(self):
+        """Integer cell counts match repeating each row w_i times."""
+        rng = np.random.default_rng(123)
+        P = rng.dirichlet(np.ones(4), size=12)
+        counts = np.array([1, 3, 2, 5, 1, 4, 2, 1, 3, 2, 6, 2], dtype=np.float64)
+        W = float(counts.sum())
+        M = np.array([0.35, 0.25, 0.25, 0.15]) * W
+
+        P_rep = np.repeat(P, counts.astype(int), axis=0)
+        res_w = calibrate_kl(P, M, row_weights=counts)
+        res_rep = calibrate_kl(P_rep, M)
+
+        assert res_w.converged
+        assert res_rep.converged
+        assert res_w.max_rank_violation < 1e-7
+        np.testing.assert_allclose(counts @ res_w.Q, M, atol=1e-6)
+        assert np.isclose(
+            res_w.kl_divergence, res_rep.kl_divergence, rtol=1e-5, atol=1e-6
+        )
+
+        starts = np.cumsum(np.r_[0, counts[:-1].astype(int)])
+        np.testing.assert_allclose(res_w.Q, res_rep.Q[starts], atol=1e-5)
+
+    def test_weighted_ipf_matches_replicated_rows_and_kl_zero(self):
+        """Weighted IPF matches replicated-row IPF and soft KL at lam=0."""
+        from rank_preserving_calibration import calibrate_ipf
+
+        rng = np.random.default_rng(7)
+        P = rng.dirichlet(np.ones(3), size=10)
+        counts = np.array([2, 1, 4, 3, 1, 5, 2, 1, 3, 2], dtype=np.float64)
+        M = np.array([0.2, 0.5, 0.3]) * counts.sum()
+
+        P_rep = np.repeat(P, counts.astype(int), axis=0)
+        ipf_w = calibrate_ipf(P, M, max_iters=500, tol=1e-10, row_weights=counts)
+        ipf_rep = calibrate_ipf(P_rep, M, max_iters=500, tol=1e-10)
+        kl0 = calibrate_kl_soft(P, M, lam=0.0, row_weights=counts)
+
+        assert ipf_w.converged
+        assert kl0.converged
+        starts = np.cumsum(np.r_[0, counts[:-1].astype(int)])
+        np.testing.assert_allclose(ipf_w.Q, ipf_rep.Q[starts], atol=1e-6)
+        np.testing.assert_allclose(ipf_w.Q, kl0.Q, atol=1e-5)
+
+    def test_scale_invariance_counts_vs_shares(self):
+        """Scaling row_weights and M by a constant yields identical Q."""
+        from rank_preserving_calibration import calibrate_ipf, feasibility_metrics
+
+        rng = np.random.default_rng(99)
+        P = rng.dirichlet(np.ones(4), size=15)
+        shares = rng.dirichlet(np.ones(15))
+        counts = shares * 100_000.0
+        M_shares = np.array([0.4, 0.2, 0.25, 0.15])
+        M_counts = M_shares * 100_000.0
+
+        res_s = calibrate_kl_soft(P, M_shares, lam=1.5, row_weights=shares)
+        res_c = calibrate_kl_soft(P, M_counts, lam=1.5, row_weights=counts)
+        assert res_s.converged
+        assert res_c.converged
+        np.testing.assert_allclose(res_s.Q, res_c.Q, atol=1e-5)
+        assert np.isclose(
+            res_c.kl_divergence, 100_000.0 * res_s.kl_divergence, rtol=1e-4
+        )
+
+        fm = feasibility_metrics(res_c.Q, M_counts, row_weights=counts)
+        assert fm["col"]["max_abs_error"] < 1e-2
+        assert np.isclose(
+            kl_divergence(res_c.Q, P, row_weights=counts),
+            res_c.kl_divergence,
+            rtol=1e-4,
+        )
+
+        ipf_s = calibrate_ipf(P, M_shares, max_iters=500, tol=1e-9, row_weights=shares)
+        ipf_c = calibrate_ipf(P, M_counts, max_iters=500, tol=1e-9, row_weights=counts)
+        assert ipf_s.converged
+        assert ipf_c.converged
+        np.testing.assert_allclose(ipf_s.Q, ipf_c.Q, atol=1e-6)
+
+    def test_weighted_pareto_is_monotone(self):
+        """Weighted KL Pareto frontier is monotone in lambda."""
+        rng = np.random.default_rng(11)
+        P = rng.dirichlet(np.ones(3), size=14)
+        w = rng.uniform(10.0, 500.0, size=14)
+        M = np.array([0.15, 0.6, 0.25]) * w.sum()
+        pareto = calibrate_kl_pareto(
+            P, M, lambda_grid=[0.0, 0.5, 2.0, 20.0], row_weights=w
+        )
+        assert np.all(np.diff(pareto.kl_values) >= -1e-4)
+        assert np.all(np.diff(pareto.rank_violations) <= 1e-5)
+
+    def test_invalid_row_weights_raise_and_warn(self):
+        """Invalid row_weights raise CalibrationError; mismatched M warns."""
+        P = np.array([[0.6, 0.4], [0.3, 0.7], [0.5, 0.5]])
+        M = np.array([3.0, 3.0])
+
+        with pytest.raises(CalibrationError, match="numpy array"):
+            calibrate_kl(P, M, row_weights=[1.0, 2.0, 3.0])  # type: ignore[arg-type]
+        with pytest.raises(CalibrationError, match="1D array"):
+            calibrate_kl(P, M, row_weights=np.array([1.0, 2.0]))
+        with pytest.raises(CalibrationError, match="strictly positive"):
+            calibrate_kl(P, M, row_weights=np.array([1.0, 0.0, 5.0]))
+        with pytest.raises(CalibrationError, match="NaN or infinite"):
+            calibrate_kl(P, M, row_weights=np.array([1.0, np.nan, 5.0]))
+
+        w = np.array([1.0, 2.0, 3.0])
+        with (
+            pytest.warns(UserWarning, match=r"sum\(row_weights\)"),
+            pytest.raises(CalibrationError),
+        ):
+            calibrate_kl(P, np.array([2.0, 2.0]), row_weights=w)
 
 
 if __name__ == "__main__":

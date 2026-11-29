@@ -81,12 +81,15 @@ def calibrate_ipf(
     max_iters: int = 100,
     tol: float = 1e-8,
     verbose: bool = False,
+    *,
+    row_weights: np.ndarray | None = None,
 ) -> IPFResult:
     """Iterative Proportional Fitting (raking) to match target marginals.
 
     IPF alternately scales rows and columns to match target constraints:
     - Row scaling: Ensure rows sum to 1 (probability simplex)
-    - Column scaling: Scale columns to match target marginals M
+    - Column scaling: Scale columns to match target marginals M (weighted by
+      ``row_weights`` when provided, i.e., ``row_weights @ Q == M``)
 
     Unlike Dykstra, IPF preserves the relative structure of probabilities
     within rows (ratios between classes). This can produce less "flat" solutions
@@ -94,10 +97,13 @@ def calibrate_ipf(
 
     Args:
         P: Input probability matrix of shape (N, J).
-        M: Target column sums of shape (J,). Should sum to N.
+        M: Target column sums of shape (J,). Should sum to N (or
+            ``row_weights.sum()`` when weighted).
         max_iters: Maximum number of row/column scaling iterations.
         tol: Convergence tolerance for relative change.
         verbose: If True, enables debug logging.
+        row_weights: Optional strictly positive row weights of shape (N,), such
+            as poststratification cell counts or survey weights.
 
     Returns:
         IPFResult with the scaled probability matrix.
@@ -113,10 +119,19 @@ def calibrate_ipf(
     """
     _configure_logging(verbose)
 
-    _validate_inputs(P, M, max_iters, tol, feasibility_tol=0.0)
+    _validate_inputs(
+        P, M, max_iters, tol, feasibility_tol=0.0, row_weights=row_weights
+    )
 
     P = np.asarray(P, dtype=np.float64)
     M = np.asarray(M, dtype=np.float64)
+    N = P.shape[0]
+    w = (
+        np.ones(N, dtype=np.float64)
+        if row_weights is None
+        else np.asarray(row_weights, dtype=np.float64)
+    )
+    col_tol = tol * max(1.0, float(w.sum()) / N)
 
     Q = P.copy()
     # Ensure non-zero entries for multiplicative updates
@@ -134,8 +149,8 @@ def calibrate_ipf(
         row_sums = np.maximum(row_sums, 1e-15)
         Q = Q / row_sums
 
-        # Column scaling: scale columns to match target marginals
-        col_sums = Q.sum(axis=0)
+        # Column scaling: scale columns to match weighted target marginals
+        col_sums = w @ Q
         col_sums = np.maximum(col_sums, 1e-15)
         scale_factors = M / col_sums
         Q = Q * scale_factors
@@ -147,11 +162,11 @@ def calibrate_ipf(
 
         # Test the matrix that is returned: the row-normalised iterate. A
         # small change alone would accept the fixed point IPF settles on when
-        # sum(M) != N, and a small per-row gap still lets the column error
+        # sum(M) != sum(w), and a small per-row gap still lets the column error
         # after normalization build up across N rows.
         Q_out = Q / np.maximum(Q.sum(axis=1, keepdims=True), 1e-15)
-        col_gap = float(np.max(np.abs(Q_out.sum(axis=0) - M)))
-        if final_change < tol and col_gap < tol:
+        col_gap = float(np.max(np.abs(w @ Q_out - M)))
+        if final_change < tol and col_gap < col_tol:
             converged = True
             break
 
@@ -159,7 +174,7 @@ def calibrate_ipf(
 
     # Compute diagnostics
     row_sums_final = Q.sum(axis=1)
-    col_sums_final = Q.sum(axis=0)
+    col_sums_final = w @ Q
     max_row_error = float(np.max(np.abs(row_sums_final - 1.0)))
     max_col_error = float(np.max(np.abs(col_sums_final - M)))
 

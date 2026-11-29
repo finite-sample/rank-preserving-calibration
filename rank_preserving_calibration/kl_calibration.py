@@ -111,8 +111,13 @@ def _safe_log(x: np.ndarray, eps: float = 1e-300) -> np.ndarray:
     return np.log(np.maximum(x, eps))
 
 
-def _kl_div_matrix(Q: np.ndarray, R: np.ndarray, eps: float = 1e-300) -> float:
-    """Compute KL(Q||R) = sum Q * log(Q/R) for probability matrices.
+def _kl_div_matrix(
+    Q: np.ndarray,
+    R: np.ndarray,
+    eps: float = 1e-300,
+    row_weights: np.ndarray | None = None,
+) -> float:
+    """Compute KL(Q||R) = sum_i w_i sum_j Q_ij * log(Q_ij/R_ij).
 
     Uses convention 0 * log(0/x) = 0.
     """
@@ -125,6 +130,8 @@ def _kl_div_matrix(Q: np.ndarray, R: np.ndarray, eps: float = 1e-300) -> float:
     mask = Q > eps  # noqa: SIM300
     kl = np.zeros_like(Q)
     kl[mask] = Q[mask] * (_safe_log(Q[mask], eps) - _safe_log(R[mask], eps))
+    if row_weights is not None:
+        return float(np.sum(row_weights[:, None] * kl))
 
     return float(np.sum(kl))
 
@@ -135,7 +142,8 @@ def _prepare_kl(
     R: np.ndarray | None,
     A: np.ndarray | None,
     tol: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    row_weights: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     """Validate the KL solvers' inputs and fill in the defaults R = A = P.
 
     Args:
@@ -144,14 +152,17 @@ def _prepare_kl(
         R: Reference for KL divergence, or None for P.
         A: Anchor for rank ordering, or None for P.
         tol: Solver tolerance.
+        row_weights: Optional positive row weights of shape (N,).
 
     Returns:
-        Tuple of (P, M, R, A) as float arrays.
+        Tuple of (P, M, R, A, w) as float arrays (w is None when unweighted).
 
     Raises:
         CalibrationError: If R or A has the wrong shape or R is negative.
     """
-    _validate_inputs(P, M, max_iters=1, tol=tol, feasibility_tol=0.0)
+    _validate_inputs(
+        P, M, max_iters=1, tol=tol, feasibility_tol=0.0, row_weights=row_weights
+    )
     P = np.asarray(P, dtype=np.float64)
     M = np.asarray(M, dtype=np.float64)
     R = P.copy() if R is None else np.asarray(R, dtype=np.float64)
@@ -160,7 +171,8 @@ def _prepare_kl(
         raise CalibrationError(f"R and A must have shape {P.shape}")
     if np.any(R < 0) or not np.isfinite(R).all():
         raise CalibrationError("R must be finite and non-negative")
-    return P, M, R, A
+    w = None if row_weights is None else np.asarray(row_weights, dtype=np.float64)
+    return P, M, R, A, w
 
 
 def _compute_weak_rank_violation(Q: np.ndarray, A: np.ndarray) -> float:
@@ -192,10 +204,17 @@ def _kl_result(
     *,
     ties: str = "weak",
     feasibility_tol: float = _FEASIBILITY_TOL,
+    row_weights: np.ndarray | None = None,
 ) -> KLCalibrationResult:
     """Package a solved matrix with its diagnostics."""
     max_row_error = float(np.max(np.abs(Q.sum(axis=1) - 1.0)))
-    max_col_error = float(np.max(np.abs(Q.sum(axis=0) - M)))
+    col_sums = Q.sum(axis=0) if row_weights is None else row_weights @ Q
+    max_col_error = float(np.max(np.abs(col_sums - M)))
+    col_scale = (
+        1.0
+        if row_weights is None
+        else max(1.0, float(row_weights.sum()) / Q.shape[0])
+    )
     max_rank_violation = (
         _compute_weak_rank_violation(Q, A)
         if ties == "weak"
@@ -203,9 +222,12 @@ def _kl_result(
     )
     return KLCalibrationResult(
         Q=Q,
-        converged=max(max_row_error, max_col_error) <= feasibility_tol,
+        converged=(
+            max_row_error <= feasibility_tol
+            and max_col_error <= feasibility_tol * col_scale
+        ),
         iterations=iterations,
-        kl_divergence=_kl_div_matrix(Q, R),
+        kl_divergence=_kl_div_matrix(Q, R, row_weights=row_weights),
         max_row_error=max_row_error,
         max_col_error=max_col_error,
         max_rank_violation=max_rank_violation,
@@ -222,28 +244,33 @@ def calibrate_kl(
     verbose: bool = False,
     *,
     ties: str = "weak",
+    row_weights: np.ndarray | None = None,
 ) -> KLCalibrationResult:
     """Calibrate by minimizing KL divergence under rank preservation.
 
     Solves exactly, as an exponential-cone program::
 
-        min KL(Q||R)  s.t.  rows of Q on the simplex, column sums = M,
-                            each column non-decreasing in the order of A
+        min KL_w(Q||R)  s.t.  rows of Q on the simplex, w^T Q = M^T,
+                              each column non-decreasing in the order of A
 
     With ``ties="weak"`` (default), tied anchor entries ``A[i1, j] == A[i2, j]``
     are unconstrained relative to each other and only strictly ordered blocks
     are constrained via block-boundary variables. With ``ties="stable"``, ties
-    follow row-index order (legacy behavior).
+    follow row-index order (legacy behavior). When ``row_weights`` is supplied
+    (e.g., poststratification cell counts or survey weights), column totals are
+    weighted by ``row_weights`` and ``M`` must sum to ``row_weights.sum()``.
     """
     _configure_logging(verbose)
     if ties not in ("weak", "stable"):
         raise CalibrationError(f"ties must be 'weak' or 'stable', got {ties!r}")
-    P, M, R, A = _prepare_kl(P, M, R, A, tol)
+    P, M, R, A, w = _prepare_kl(P, M, R, A, tol, row_weights=row_weights)
     feas_tol = max(_FEASIBILITY_TOL, 100.0 * tol)
     rank_tol = max(1e-7, 100.0 * tol)
     if ties == "weak":
         try:
-            Q, iterations, _ = _solve_kl(R, A, M, None, tol, verbose, ties=ties)
+            Q, iterations, _ = _solve_kl(
+                R, A, M, None, tol, verbose, ties=ties, row_weights=w
+            )
         except CalibrationError as exc:
             if "PrimalInfeasible" in str(exc):
                 raise CalibrationError(
@@ -253,14 +280,32 @@ def calibrate_kl(
                 ) from exc
             raise
         result = _kl_result(
-            Q, R, A, M, iterations, ties="weak", feasibility_tol=feas_tol
+            Q,
+            R,
+            A,
+            M,
+            iterations,
+            ties="weak",
+            feasibility_tol=feas_tol,
+            row_weights=w,
         )
         if result.converged and result.max_rank_violation <= rank_tol:
             return result
     # Fallback / stable-tie exact-penalty path.
     for lam in (1e3, 1e4, 1e5):
-        Q, iterations, _ = _solve_kl(R, A, M, lam, tol, verbose, ties=ties)
-        result = _kl_result(Q, R, A, M, iterations, ties=ties, feasibility_tol=feas_tol)
+        Q, iterations, _ = _solve_kl(
+            R, A, M, lam, tol, verbose, ties=ties, row_weights=w
+        )
+        result = _kl_result(
+            Q,
+            R,
+            A,
+            M,
+            iterations,
+            ties=ties,
+            feasibility_tol=feas_tol,
+            row_weights=w,
+        )
         if result.converged and result.max_rank_violation <= rank_tol:
             return result
     raise CalibrationError(
@@ -294,8 +339,9 @@ def _solve_kl_once(
     verbose: bool,
     *,
     ties: str = "weak",
+    row_weights: np.ndarray | None = None,
 ) -> tuple[np.ndarray, str, int]:
-    """Minimize KL(Q||R) (+ lam * V_A(Q)) over C(M) as an exponential-cone program."""
+    """Solve weighted KL (+ lam * V_A(Q)) over C_w(M) as an exponential-cone program."""
     import clarabel
     import scipy.sparse as sp
 
@@ -304,6 +350,17 @@ def _solve_kl_once(
     r = R.reshape(-1)
     zero_r = np.flatnonzero(r == 0)
     pos_r = np.flatnonzero(r > 0)
+
+    # Normalize weights to mean 1 so the conic problem and soft penalty lam are
+    # invariant to whether callers supply raw cell counts or population shares.
+    if row_weights is None:
+        w_norm = np.ones(N, dtype=np.float64)
+        M_norm = M
+    else:
+        w_scale = float(row_weights.sum()) / N
+        w_norm = row_weights / w_scale
+        M_norm = M / w_scale
+    w_rep = np.repeat(w_norm, J)
 
     has_ties = ties == "weak" and any(len(np.unique(A[:, j])) < N for j in range(J))
     soft = lam is not None
@@ -353,12 +410,12 @@ def _solve_kl_once(
     blocks = []
     b_parts = []
 
-    # Zero cone: row sums, column sums, and q = t = 0 where r = 0.
+    # Zero cone: row sums, weighted column sums, and q = t = 0 where r = 0.
     k = np.arange(n)
     blocks.append(sp.csr_matrix((np.ones(n), (k // J, k)), shape=(N, n_var)))
     b_parts.append(np.ones(N))
-    blocks.append(sp.csr_matrix((np.ones(n), (k % J, k)), shape=(J, n_var)))
-    b_parts.append(M)
+    blocks.append(sp.csr_matrix((w_rep, (k % J, k)), shape=(J, n_var)))
+    b_parts.append(M_norm)
     z = zero_r.size
     if z > 0:
         blocks.append(
@@ -488,8 +545,8 @@ def _solve_kl_once(
     log_r = np.zeros(n)
     log_r[pos_r] = np.log(r[pos_r])
     c = np.zeros(n_var)
-    c[:n] = -log_r
-    c[n : 2 * n] = 1.0
+    c[:n] = -w_rep * log_r
+    c[n : 2 * n] = w_rep
     if soft:
         c[2 * n + n_u :] = float(lam)
     cones = [
@@ -523,18 +580,20 @@ def _solve_kl(
     verbose: bool,
     *,
     ties: str = "weak",
+    row_weights: np.ndarray | None = None,
 ) -> tuple[np.ndarray, int, float]:
     """Solve the KL program, loosening the tolerance if the solver stalls."""
     status = ""
     for attempt in (tol, 100 * tol, 1e4 * tol):
         Q, status, iterations = _solve_kl_once(
-            R, A, M, lam, attempt, verbose, ties=ties
+            R, A, M, lam, attempt, verbose, ties=ties, row_weights=row_weights
         )
         if status in ("Solved", "AlmostSolved"):
             return Q, iterations, attempt
     raise CalibrationError(
         f"KL solver returned status {status!r} down to tolerance {1e4 * tol:.0e}. "
-        "Check that sum(M) == N and that R is positive wherever Q needs mass."
+        "Check that sum(M) matches N (or sum(row_weights)) and that R is "
+        "positive wherever Q needs mass."
     )
 
 
@@ -548,6 +607,7 @@ def calibrate_kl_soft(
     verbose: bool = False,
     *,
     ties: str = "weak",
+    row_weights: np.ndarray | None = None,
 ) -> KLCalibrationResult:
     """Soft KL calibration with a λ-weighted rank penalty."""
     _configure_logging(verbose)
@@ -555,10 +615,21 @@ def calibrate_kl_soft(
         raise CalibrationError("lam must be non-negative")
     if ties not in ("weak", "stable"):
         raise CalibrationError(f"ties must be 'weak' or 'stable', got {ties!r}")
-    P, M, R, A = _prepare_kl(P, M, R, A, tol)
-    Q, iterations, _ = _solve_kl(R, A, M, float(lam), tol, verbose, ties=ties)
+    P, M, R, A, w = _prepare_kl(P, M, R, A, tol, row_weights=row_weights)
+    Q, iterations, _ = _solve_kl(
+        R, A, M, float(lam), tol, verbose, ties=ties, row_weights=w
+    )
     feas_tol = max(_FEASIBILITY_TOL, 100.0 * tol)
-    result = _kl_result(Q, R, A, M, iterations, ties=ties, feasibility_tol=feas_tol)
+    result = _kl_result(
+        Q,
+        R,
+        A,
+        M,
+        iterations,
+        ties=ties,
+        feasibility_tol=feas_tol,
+        row_weights=w,
+    )
     if not result.converged:
         warnings.warn(
             f"KL soft solve missed the constraints: row error "
@@ -601,9 +672,12 @@ def calibrate_kl_pareto(
     verbose: bool = False,
     *,
     ties: str = "weak",
+    row_weights: np.ndarray | None = None,
 ) -> KLParetoResult:
     """Compute the frontier of KL divergence against rank violation."""
-    _validate_inputs(P, M, max_iters=1, tol=tol, feasibility_tol=0.0)
+    _validate_inputs(
+        P, M, max_iters=1, tol=tol, feasibility_tol=0.0, row_weights=row_weights
+    )
     if ties not in ("weak", "stable"):
         raise CalibrationError(f"ties must be 'weak' or 'stable', got {ties!r}")
     grid = np.logspace(-2, 3, 20) if lambda_grid is None else lambda_grid
@@ -613,7 +687,15 @@ def calibrate_kl_pareto(
     result = KLParetoResult()
     for lam in sorted(float(x) for x in grid):
         sol = calibrate_kl_soft(
-            P, M, lam=lam, R=R, A=A, tol=tol, verbose=verbose, ties=ties
+            P,
+            M,
+            lam=lam,
+            R=R,
+            A=A,
+            tol=tol,
+            verbose=verbose,
+            ties=ties,
+            row_weights=row_weights,
         )
         result.solutions.append((lam, sol.Q.copy()))
         result.kl_values.append(sol.kl_divergence)

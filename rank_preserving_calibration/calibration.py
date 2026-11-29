@@ -173,8 +173,46 @@ def _epsilon_from(nearly: dict | None) -> float:
     return eps
 
 
+def _validate_row_weights(
+    row_weights: np.ndarray | None, N: int
+) -> np.ndarray | None:
+    """Validate optional positive row weights (cell counts or survey weights).
+
+    Args:
+        row_weights: Optional 1D array of strictly positive weights of length N.
+        N: Number of rows in the probability matrix.
+
+    Returns:
+        Validated float64 weight array of shape (N,), or None if omitted.
+
+    Raises:
+        CalibrationError: If row_weights has the wrong type, shape, or
+            non-positive / non-finite entries.
+    """
+    if row_weights is None:
+        return None
+    if not isinstance(row_weights, np.ndarray):
+        raise CalibrationError("row_weights must be a numpy array")
+    if row_weights.ndim != 1 or row_weights.size != N:
+        raise CalibrationError(
+            f"row_weights must be a 1D array of length {N} to match P.shape[0]"
+        )
+    w = np.asarray(row_weights, dtype=np.float64)
+    if not np.isfinite(w).all():
+        raise CalibrationError("row_weights must not contain NaN or infinite values")
+    if np.any(w <= 0):
+        raise CalibrationError("row_weights must be strictly positive")
+    return w
+
+
 def _validate_inputs(
-    P: np.ndarray, M: np.ndarray, max_iters: int, tol: float, feasibility_tol: float
+    P: np.ndarray,
+    M: np.ndarray,
+    max_iters: int,
+    tol: float,
+    feasibility_tol: float,
+    *,
+    row_weights: np.ndarray | None = None,
 ) -> tuple[int, int]:
     """Validate the inputs of a solver whose row and column constraints are hard.
 
@@ -184,6 +222,7 @@ def _validate_inputs(
         max_iters: Maximum iterations parameter to validate.
         tol: Tolerance parameter to validate.
         feasibility_tol: Feasibility tolerance to validate.
+        row_weights: Optional positive row weights of shape (N,).
 
     Returns:
         Tuple of (N, J) where N is number of instances and J is number of classes.
@@ -192,27 +231,27 @@ def _validate_inputs(
         CalibrationError: If any input validation fails.
     """
     N, J = _validate_arrays(P, M)
+    w = _validate_row_weights(row_weights, N)
 
     # Feasibility is exact, not approximate: rows summing to 1 force the grand
-    # total to N, so sum(M) != N makes the intersection *empty* -- there is no
-    # nearest feasible point to return, and the solver will fail. Conversely,
-    # when sum(M) == N the constant matrix Q[i, j] = M[j]/N always satisfies
-    # every constraint, so the intersection is never empty and any failure is
-    # conditioning rather than infeasibility.
-    #
-    # The warning therefore fires at the point where the problem stops being
-    # solvable, scaled only by floating-point slack. It used to fire at
-    # `feasibility_tol * N` (10% of N by default), so a 2% mismatch produced no
-    # warning at all and then raised.
+    # total to sum(w) (or N when unweighted), so sum(M) != expected_total makes
+    # the intersection empty. Conversely, when sum(M) matches, the constant
+    # matrix Q[i, j] = M[j] / expected_total always satisfies every constraint.
+    expected_total = float(N) if w is None else float(w.sum())
     M_sum = float(M.sum())
-    difference = abs(M_sum - N)
-    slack = max(1e-9 * max(N, 1.0), np.finfo(float).eps * 100.0 * max(M_sum, 1.0))
+    difference = abs(M_sum - expected_total)
+    slack = max(
+        1e-9 * max(expected_total, 1.0),
+        np.finfo(float).eps * 100.0 * max(M_sum, 1.0),
+    )
     if difference > slack:
+        label = "N" if w is None else "sum(row_weights)"
         warnings.warn(
-            f"Sum of M ({M_sum:.6g}) must equal N ({N}) for a feasible problem; "
-            f"it differs by {difference:.3g}. Rows summing to 1 force the grand "
-            f"total to N, so no matrix satisfies both constraint sets and "
-            f"calibration will fail. Rescale with M = M * N / M.sum().",
+            f"Sum of M ({M_sum:.6g}) must equal {label} ({expected_total:.6g}) "
+            f"for a feasible problem; it differs by {difference:.3g}. Rows "
+            f"summing to 1 force the grand total to {label}, so no matrix "
+            f"satisfies both constraint sets and calibration will fail. "
+            f"Rescale with M = M * {expected_total:.6g} / M.sum().",
             UserWarning,
             stacklevel=2,
         )

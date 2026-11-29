@@ -25,7 +25,7 @@ Matching predicted class probabilities to known population totals preserves ever
 
 \section{Introduction}
 
-In survey statistics, ecological inference, and shifted-domain classification, a practitioner often holds individual-level predicted class probabilities $P \in \mathbb{R}_+^{N \times J}$ alongside known aggregate class totals $T \in \mathbb{R}_+^J$ with $\sum_{j=1}^J T_j = N$. Examples include calibrating multilevel regression and poststratification (MRP) vote-share predictions for multi-candidate elections to official turnout totals, adjusting predicted demographic probabilities to Census counts, and adapting a deployed classifier to a target population with different class prevalence \citep{saerens2002,lipton2018}.
+In survey statistics, ecological inference, and shifted-domain classification, a practitioner often holds unit- or cell-level predicted class probabilities $P \in \mathbb{R}_+^{N \times J}$ with positive row weights $w \in \mathbb{R}_{++}^N$ (equal to $1$ for unweighted individuals, or population cell counts $N_i$ / survey weights in poststratification) alongside known aggregate class totals $T \in \mathbb{R}_+^J$ with $\sum_{j=1}^J T_j = \sum_{i=1}^N w_i$. Examples include calibrating multilevel regression and poststratification (MRP) vote-share predictions to official election returns \citep{ghitza2013,ghitza2020,rosenman2023,kuriwaki2024}, adjusting name-based race or demographic probabilities to Census counts \citep{elliott2009,imai2016}, and adapting a deployed classifier to a target population with different class prevalence \citep{saerens2002,lipton2018}.
 
 When the outcome is binary ($J=2$), matching the aggregate total by a constant intercept shift on the log-odds scale, $Q_{i1} = \operatorname{logistic}(\operatorname{logit}(P_{i1}) + \delta)$, is strictly increasing in $P_{i1}$. It simultaneously matches the target total, minimizes Kullback--Leibler (KL) divergence from $P$, yields the exact Bayes posterior under pure label shift, and preserves the exact ranking of all $N$ units.
 
@@ -34,7 +34,7 @@ As \citet{mitchell2025} observed, that harmony breaks down as soon as $J \ge 3$.
 Q_{ij} = \frac{b_j P_{ij}}{\sum_{k=1}^J b_k P_{ik}},
 \label{eq:ipf}
 \end{equation}
-where $b_1,\dots,b_J > 0$ are chosen so that $\sum_{i=1}^N Q_{ij} = T_j$. Because the denominator $\sum_k b_k P_{ik}$ varies across rows $i$, two units with $P_{i_1 j} > P_{i_2 j}$ can invert to $Q_{i_1 j} < Q_{i_2 j}$. Consider a concrete three-class example with two units and multipliers $b = (1, 100, 1)$:
+where $b_1,\dots,b_J > 0$ are chosen so that $\sum_{i=1}^N w_i Q_{ij} = T_j$. Because the denominator $\sum_k b_k P_{ik}$ varies across rows $i$, two units with $P_{i_1 j} > P_{i_2 j}$ can invert to $Q_{i_1 j} < Q_{i_2 j}$. Consider a concrete three-class example with two units and multipliers $b = (1, 100, 1)$:
 \[
 P_{1,\cdot} = (0.51,\, 0.48,\, 0.01), \qquad P_{2,\cdot} = (0.49,\, 0.02,\, 0.49).
 \]
@@ -48,11 +48,11 @@ The remainder of the paper develops the theory, the optimization formulation, an
 
 \section{When Marginal Calibration Reverses Ranks}
 
-To make this tradeoff exact, we begin by formalizing the marginal-matching polytope and the within-class weak-order condition. Let $P \in (0,1)^{N \times J}$ be a matrix of predicted probabilities whose rows lie on the probability simplex $\Delta^{J-1} = \{q \in \mathbb{R}_+^J : \sum_{j=1}^J q_j = 1\}$, and let $T \in \mathbb{R}_{++}^J$ be target column totals with $\sum_{j=1}^J T_j = N$. Define the transportation polytope
+To make this tradeoff exact, we begin by formalizing the marginal-matching polytope and the within-class weak-order condition. Let $P \in (0,1)^{N \times J}$ be a matrix of predicted probabilities whose rows lie on the probability simplex $\Delta^{J-1} = \{q \in \mathbb{R}_+^J : \sum_{j=1}^J q_j = 1\}$, let $w \in \mathbb{R}_{++}^N$ be positive row weights (with $W = \sum_{i=1}^N w_i$; unweighted data set $w = \mathbf{1}_N$ and $W = N$), and let $T \in \mathbb{R}_{++}^J$ be target column totals with $\sum_{j=1}^J T_j = W$. Define the weighted transportation polytope
 \[
-\mathcal{C}(T) = \left\{ Q \in \mathbb{R}_+^{N \times J} : Q\mathbf{1}_J = \mathbf{1}_N,\; Q^\top \mathbf{1}_N = T \right\}.
+\mathcal{C}_w(T) = \left\{ Q \in \mathbb{R}_+^{N \times J} : Q\mathbf{1}_J = \mathbf{1}_N,\; Q^\top w = T \right\}.
 \]
-The classical minimum-KL marginal adjustment solves $\min_{Q \in \mathcal{C}(T)} \operatorname{KL}(Q \| P)$, where $\operatorname{KL}(Q \| P) = \sum_{i,j} Q_{ij} \log(Q_{ij}/P_{ij})$. By strict convexity, this problem has a unique solution of the multiplicative form~\eqref{eq:ipf}, which IPF (Sinkhorn scaling) computes \citep{ireland1968}.
+The classical minimum-KL marginal adjustment solves $\min_{Q \in \mathcal{C}_w(T)} \operatorname{KL}_w(Q \| P)$, where $\operatorname{KL}_w(Q \| P) = \sum_{i=1}^N w_i \sum_{j=1}^J Q_{ij} \log(Q_{ij}/P_{ij})$. By strict convexity, this problem has a unique solution of the multiplicative form~\eqref{eq:ipf}, which weighted IPF (Sinkhorn scaling) computes \citep{ireland1968}.
 
 Within class $j$, we say $Q$ preserves the \emph{weak order} of an anchor matrix $A \in \mathbb{R}^{N \times J}$ (default $A = P$) if
 \begin{equation}
@@ -64,7 +64,7 @@ Tied anchor scores ($A_{i_1 j} = A_{i_2 j}$) impose no relative constraint betwe
 
 \begin{proposition}[IPF Rank Reversals, Odds-Ratio Invariance, and Pure-Label-Shift Impossibility]
 \label{prop:ipf}
-Let $Q^{\mathrm{IPF}} \in \mathcal{C}(T)$ be the unique solution to~\eqref{eq:ipf} with positive multipliers $b_1,\dots,b_J > 0$.
+Let $Q^{\mathrm{IPF}} \in \mathcal{C}_w(T)$ be the unique solution to~\eqref{eq:ipf} with positive multipliers $b_1,\dots,b_J > 0$.
 \begin{enumerate}[label=(\alph*),leftmargin=*,itemsep=2pt]
 \item \textbf{Binary preservation:} If $J=2$, $Q^{\mathrm{IPF}}$ preserves the strict within-class ordering of $P$ in every column.
 \item \textbf{Pairwise odds-ratio invariance:} For any $J \ge 2$ and any pair of classes $j, k$,
@@ -78,7 +78,7 @@ Let $Q^{\mathrm{IPF}} \in \mathcal{C}(T)$ be the unique solution to~\eqref{eq:ip
 \frac{\sum_{k=1}^J b_k P_{i_1 k}}{\sum_{k=1}^J b_k P_{i_2 k}} > \frac{P_{i_1 j}}{P_{i_2 j}},
 \]
 which requires at least one third class $k \ne j$ with $b_k \ne b_j$ and $P_{i_1 k} \ne P_{i_2 k}$.
-\item \textbf{Impossibility under pure label shift:} When $P_{ij} = P_{\mathrm{src}}(Y=j \mid X_i)$ is the exact source Bayes posterior and the target domain differs only by class priors ($P_{\mathrm{tgt}}(X \mid Y) = P_{\mathrm{src}}(X \mid Y)$) with $T_j = \sum_i P_{\mathrm{tgt}}(Y=j \mid X_i)$, $Q^{\mathrm{IPF}}$ equals the exact target Bayes posterior. Consequently, for $J \ge 3$, exact Bayes optimality under pure label shift, exact marginal matching, and strict within-class weak-order preservation~\eqref{eq:weak_order} are mutually incompatible whenever condition~(c) holds.
+\item \textbf{Impossibility under pure label shift:} When $P_{ij} = P_{\mathrm{src}}(Y=j \mid X_i)$ is the exact source Bayes posterior and the target domain differs only by class priors ($P_{\mathrm{tgt}}(X \mid Y) = P_{\mathrm{src}}(X \mid Y)$) with $T_j = \sum_i w_i P_{\mathrm{tgt}}(Y=j \mid X_i)$, $Q^{\mathrm{IPF}}$ equals the exact target Bayes posterior. Consequently, for $J \ge 3$, exact Bayes optimality under pure label shift, exact marginal matching, and strict within-class weak-order preservation~\eqref{eq:weak_order} are mutually incompatible whenever condition~(c) holds.
 \end{enumerate}
 \end{proposition}
 
@@ -86,7 +86,7 @@ The proof is in Appendix~\ref{app:proofs}. Proposition~\ref{prop:ipf} isolates t
 
 \section{Exact Weak-Order KL Calibration}
 
-To enforce or regularize~\eqref{eq:weak_order} on the transportation polytope $\mathcal{C}(T)$, we solve a convex Bregman projection onto $\mathcal{C}(T)$ subject to exact weak-order constraints. Two modeling choices govern the behavior of this projection: how tied anchor scores are represented, and whether the divergence is KL or Euclidean.
+To enforce or regularize~\eqref{eq:weak_order} on the weighted transportation polytope $\mathcal{C}_w(T)$, we solve a convex Bregman projection onto $\mathcal{C}_w(T)$ subject to exact weak-order constraints. Two modeling choices govern the behavior of this projection: how tied anchor scores are represented, and whether the divergence is KL or Euclidean.
 
 \subsection{Exact Weak-Order Constraints via Block Boundaries}
 
@@ -105,23 +105,23 @@ u_{j,k-1} \le Q_{ij} \quad (\forall i \in B_{j,k},\; k > 1).
 \end{equation}
 This representation uses at most $2N + K_j - 2 = O(N)$ linear inequalities per column, is invariant to arbitrary row permutations, and yields a strictly convex feasible set $\mathcal{W}(A) \subseteq \mathbb{R}^{N \times J}$ containing the stable-sort cone $\mathcal{S}(A)$. Consequently, for any strictly convex divergence $D_\phi(\cdot, R)$,
 \[
-\min_{Q \in \mathcal{C}(T) \cap \mathcal{W}(A)} D_\phi(Q, R) \;\le\; \min_{Q \in \mathcal{C}(T) \cap \mathcal{S}(A)} D_\phi(Q, R),
+\min_{Q \in \mathcal{C}_w(T) \cap \mathcal{W}(A)} D_\phi^w(Q, R) \;\le\; \min_{Q \in \mathcal{C}_w(T) \cap \mathcal{S}(A)} D_\phi^w(Q, R),
 \]
-with strict inequality whenever any arbitrary intra-tie constraint is active at the stable-sort optimum. Moreover, $\mathcal{C}(T) \cap \mathcal{W}(A)$ is always nonempty since the constant-column matrix $Q_{ij} = T_j/N$ is feasible.
+with strict inequality whenever any arbitrary intra-tie constraint is active at the stable-sort optimum. Moreover, $\mathcal{C}_w(T) \cap \mathcal{W}(A)$ is always nonempty since the constant-column matrix $Q_{ij} = T_j/W$ is feasible.
 \end{proposition}
 
 \subsection{Bregman KKT Geometry: KL Versus Euclidean Projection}
 
-With the feasible weak-order set $\mathcal{W}(A)$ fixed, the second choice is the divergence minimized over it. Let $D_\phi(Q, R) = \sum_{i,j} [\phi(Q_{ij}) - \phi(R_{ij}) - \phi'(R_{ij})(Q_{ij} - R_{ij})]$ be the separable Bregman divergence generated by a strictly convex function $\phi$, and consider the soft-penalized calibration problem
+With the feasible weak-order set $\mathcal{W}(A)$ fixed, the second choice is the divergence minimized over it. Normalize row weights to mean one via $\tilde{w}_i = N w_i / W$ (so $\sum_i \tilde{w}_i = N$, making the penalty scale invariant to whether weights are supplied as population counts or shares). Let $D_\phi^{\tilde{w}}(Q, R) = \sum_{i,j} \tilde{w}_i[\phi(Q_{ij}) - \phi(R_{ij}) - \phi'(R_{ij})(Q_{ij} - R_{ij})]$ be the weighted separable Bregman divergence generated by a strictly convex function $\phi$, and consider the soft-penalized calibration problem
 \begin{equation}
-\min_{Q \in \mathcal{C}(T),\; u,\; v \ge 0} \; D_\phi(Q, R) + \lambda \sum_{r} v_r,
+\min_{Q \in \mathcal{C}_w(T),\; u,\; v \ge 0} \; D_\phi^{\tilde{w}}(Q, R) + \lambda \sum_{r} v_r,
 \label{eq:soft}
 \end{equation}
 where $v_r \ge 0$ are hinge slacks relaxing the weak-order inequalities~\eqref{eq:boundaries} (or adjacent inequalities when $K_j = N$) and $\lambda \ge 0$ controls the penalty weight.
 
 \begin{proposition}[Bregman KKT Structure]
 \label{prop:bregman}
-At any interior optimum $Q^\star$ of~\eqref{eq:soft}, there exist row multipliers $\nu_i$, column multipliers $\mu_j$, and rank-constraint multipliers $\gamma_{ij}$ (bounded in magnitude by $\lambda$ per active inequality) such that
+At any interior optimum $Q^\star$ of~\eqref{eq:soft}, there exist row multipliers $\nu_i$, column multipliers $\mu_j$, and rank-constraint multipliers $\gamma_{ij}$ (with $|\tilde{w}_i \gamma_{ij}|$ bounded by $\lambda$ per active inequality) such that
 \[
 \phi'(Q^\star_{ij}) = \phi'(R_{ij}) - \nu_i - \mu_j - \gamma_{ij}.
 \]
@@ -146,10 +146,10 @@ Because Proposition~\ref{prop:bregman} singles out KL divergence as the geometry
 
 \begin{proposition}[Exact Conic Solve and Pareto Monotonicity]
 \label{prop:pareto}
-For any $R \in \mathbb{R}_+^{N \times J}$, anchor $A$, targets $T$, and $\lambda \ge 0$, problem~\eqref{eq:soft} under KL divergence is an exponential-cone program with $O(NJ)$ variables and cones. Letting $Q^\star(\lambda)$ denote its unique minimizer and $V_A(Q) = \min_{u,v \ge 0} \sum_r v_r$ the optimal hinge violation:
+For any $R \in \mathbb{R}_+^{N \times J}$, anchor $A$, positive weights $w \in \mathbb{R}_{++}^N$, targets $T$ with $\sum_j T_j = \sum_i w_i$, and $\lambda \ge 0$, problem~\eqref{eq:soft} under KL divergence is an exponential-cone program with $O(NJ)$ variables and cones. Letting $Q^\star(\lambda)$ denote its unique minimizer and $V_A(Q) = \min_{u,v \ge 0} \sum_r v_r$ the optimal hinge violation:
 \begin{enumerate}[label=(\alph*),leftmargin=*,itemsep=2pt]
-\item $V_A(Q^\star(\lambda))$ is non-increasing in $\lambda$ and $\operatorname{KL}(Q^\star(\lambda) \| R)$ is non-decreasing in $\lambda$.
-\item $\lambda = 0$ recovers IPF applied to $R$, and $\lambda \to \infty$ (or solving~\eqref{eq:boundaries} directly with $v \equiv 0$) yields the exact strict weak-order KL projection.
+\item $V_A(Q^\star(\lambda))$ is non-increasing in $\lambda$ and $\operatorname{KL}_w(Q^\star(\lambda) \| R)$ is non-decreasing in $\lambda$.
+\item $\lambda = 0$ recovers weighted IPF applied to $R$, and $\lambda \to \infty$ (or solving~\eqref{eq:boundaries} directly with $v \equiv 0$) yields the exact strict weak-order KL projection.
 \end{enumerate}
 \end{proposition}
 
@@ -236,7 +236,7 @@ Taken together, the theoretical boundary, the \NumTotalRealRuns{}-run benchmark,
 \item \textbf{Match the penalty $\lambda$ to the shift regime and governance requirement.} Under known pure label shift with a well-calibrated linear model and no ranking constraint, standard IPF is Bayes-optimal. Whenever a nonlinear model is deployed under covariate or subpopulation shift, or when within-class rankings matter, use \texttt{Temp + KL soft} (if a source validation split is available) or \texttt{KL soft} ($\lambda \approx 1\text{--}2$); reserve strict \texttt{KL weak} for settings with hard institutional no-reversal rules.
 \end{enumerate}
 
-Three limitations bound these findings. First, all methods operate at the batch level for a given matrix $P \in \mathbb{R}^{N \times J}$ and known target totals $T$; estimating uncertain totals $\hat{T}$ from noisy auxiliary surveys adds sampling variance not modeled here. Second, solving the exponential-cone program scales roughly super-linearly in $NJ$: batches of $N=200\text{--}400$ with $J \le 10$ solve in $0.1\text{--}3$ seconds, whereas tens of thousands of rows require stratified batching or first-order splitting. Third, soft KL introduces a penalty parameter $\lambda$; although $\lambda=\SoftLam$ performed consistently across the \NumDatasets{} datasets and \NumModels{} model families studied here, exploring the $\lambda$-Pareto frontier via \texttt{calibrate\_kl\_pareto} remains advisable in applied work.
+Three limitations bound these findings. First, all methods operate at the batch level for a given matrix $P \in \mathbb{R}^{N \times J}$ and known target totals $T$; estimating uncertain totals $\hat{T}$ from noisy auxiliary surveys adds sampling variance not modeled here. Second, solving the exponential-cone program scales roughly super-linearly in $NJ$: batches or poststratification tables of $N=200\text{--}400$ rows with $J \le 10$ solve in $0.1\text{--}3$ seconds. When rows represent demographic or surname cells weighted by population counts $w_i$ via \texttt{row\_weights}, large voter files collapse from millions of individuals to a few hundred cells; genuinely distinct ungrouped tables with tens of thousands of rows require stratified batching or first-order splitting. Third, soft KL introduces a penalty parameter $\lambda$; although $\lambda=\SoftLam$ performed consistently across the \NumDatasets{} datasets and \NumModels{} model families studied here, exploring the $\lambda$-Pareto frontier via \texttt{calibrate\_kl\_pareto} remains advisable in applied work.
 
 \clearpage
 {\small
@@ -281,7 +281,7 @@ If $b_k = b_j$ for all $k \ne j$, then $Z_i = b_j \sum_k P_{ik} = b_j$, so $Z_{i
 \[
 P_{\mathrm{tgt}}(Y=j \mid X_i) = \frac{(\pi^{\mathrm{tgt}}_j / \pi^{\mathrm{src}}_j)\, P_{\mathrm{src}}(Y=j \mid X_i)}{\sum_k (\pi^{\mathrm{tgt}}_k / \pi^{\mathrm{src}}_k)\, P_{\mathrm{src}}(Y=k \mid X_i)}.
 \]
-This matrix lies in $\mathcal{C}(T)$ for $T_j = \sum_i P_{\mathrm{tgt}}(Y=j \mid X_i)$ and has the multiplicative form~\eqref{eq:ipf}. By uniqueness of the KL projection onto $\mathcal{C}(T)$, it equals $Q^{\mathrm{IPF}}$. Whenever condition~(c) holds, the unique Bayes-optimal matrix in $\mathcal{C}(T)$ violates~\eqref{eq:weak_order}, so no matrix can satisfy all three properties simultaneously.
+This matrix lies in $\mathcal{C}_w(T)$ for $T_j = \sum_i w_i P_{\mathrm{tgt}}(Y=j \mid X_i)$ and has the multiplicative form~\eqref{eq:ipf}. By uniqueness of the weighted KL projection onto $\mathcal{C}_w(T)$, it equals $Q^{\mathrm{IPF}}$. Whenever condition~(c) holds, the unique Bayes-optimal matrix in $\mathcal{C}_w(T)$ violates~\eqref{eq:weak_order}, so no matrix can satisfy all three properties simultaneously.
 \end{proof}
 
 \subsection{Proof of \texorpdfstring{Proposition~\ref{prop:ties}}{Proposition 2}}
@@ -291,28 +291,28 @@ This matrix lies in $\mathcal{C}(T)$ for $T_j = \sum_i P_{\mathrm{tgt}}(Y=j \mid
 
 ($\Rightarrow$) Conversely, suppose $Q_{\cdot j}$ satisfies~\eqref{eq:weak_order}. For $k = 1,\dots,K_j - 1$, set $u_{j,k} = \max_{r \le k} \max_{i \in B_{j,r}} Q_{ij}$. By construction $u_{j,1} \le \cdots \le u_{j,K_j-1}$ and $Q_{ij} \le u_{j,k}$ for all $i \in B_{j,k}$ ($k < K_j$). For any $i' \in B_{j,k'}$ with $k' > 1$ and any $i \in B_{j,r}$ with $r \le k' - 1$, we have $A_{ij} < A_{i'j}$, so~\eqref{eq:weak_order} gives $Q_{ij} \le Q_{i'j}$. Taking the maximum over $r \le k'-1$ and $i \in B_{j,r}$ yields $u_{j,k'-1} \le Q_{i'j}$.
 
-Each unit $i \in B_{j,k}$ participates in at most two inequalities ($Q_{ij} \le u_{j,k}$ and $u_{j,k-1} \le Q_{ij}$), plus $K_j - 2$ ordering inequalities among $u$, totaling at most $2N + K_j - 2$ linear inequalities. Because blocks $B_{j,k}$ depend only on the values of $A_{\cdot j}$ and not on row indices, $\mathcal{W}(A)$ is invariant to row permutations. Every matrix in the stable-sort cone $\mathcal{S}(A)$ satisfies~\eqref{eq:weak_order}, so $\mathcal{S}(A) \subseteq \mathcal{W}(A)$, giving the divergence inequality. Finally, $Q_{ij} = T_j/N$ lies in $\mathcal{C}(T)$ and satisfies~\eqref{eq:weak_order} with $u_{j,k} = T_j/N$.
+Each unit $i \in B_{j,k}$ participates in at most two inequalities ($Q_{ij} \le u_{j,k}$ and $u_{j,k-1} \le Q_{ij}$), plus $K_j - 2$ ordering inequalities among $u$, totaling at most $2N + K_j - 2$ linear inequalities. Because blocks $B_{j,k}$ depend only on the values of $A_{\cdot j}$ and not on row indices, $\mathcal{W}(A)$ is invariant to row permutations. Every matrix in the stable-sort cone $\mathcal{S}(A)$ satisfies~\eqref{eq:weak_order}, so $\mathcal{S}(A) \subseteq \mathcal{W}(A)$, giving the divergence inequality. Finally, $Q_{ij} = T_j/W$ lies in $\mathcal{C}_w(T)$ and satisfies~\eqref{eq:weak_order} with $u_{j,k} = T_j/W$.
 \end{proof}
 
 \subsection{Proofs of \texorpdfstring{Propositions~\ref{prop:bregman} and~\ref{prop:pareto}}{Propositions 3 and 4}}
 
 \begin{proof}[Proof of Proposition~\ref{prop:bregman}]
-Form the Lagrangian for~\eqref{eq:soft} with multipliers $\nu \in \mathbb{R}^N$ on $Q\mathbf{1}_J = \mathbf{1}_N$, $\mu \in \mathbb{R}^J$ on $Q^\top\mathbf{1}_N = T$, and $\alpha_r \ge 0$ on each relaxed inequality $s_r^\top (q, u) - v_r \le 0$. Stationarity with respect to $v_r \ge 0$ gives $0 \le \alpha_r \le \lambda$. Stationarity with respect to $Q_{ij} > 0$ yields
+Form the Lagrangian for~\eqref{eq:soft} with multipliers $\tilde{\nu} \in \mathbb{R}^N$ on $Q\mathbf{1}_J = \mathbf{1}_N$, $\mu \in \mathbb{R}^J$ on $Q^\top \tilde{w} = (N/W) T$, and $\alpha_r \ge 0$ on each relaxed inequality $s_r^\top (q, u) - v_r \le 0$. Stationarity with respect to $v_r \ge 0$ gives $0 \le \alpha_r \le \lambda$. Dividing the stationarity condition for $Q_{ij} > 0$ by $\tilde{w}_i > 0$ yields
 \[
 \phi'(Q^\star_{ij}) - \phi'(R_{ij}) + \nu_i + \mu_j + \gamma_{ij} = 0,
 \]
-where $\gamma_{ij}$ is the signed sum of active multipliers $\alpha_r$ incident to $Q_{ij}$. Substituting $\phi'(x) = \log x$ gives $Q^\star_{ij} = R_{ij}\exp(-\nu_i - \mu_j - \gamma_{ij})$, which is strictly positive when $R_{ij} > 0$ and reduces to~\eqref{eq:ipf} with $b_j = e^{-\mu_j}$ when $\lambda = 0$ ($\alpha_r = 0$). Substituting $\phi'(x) = x$ with nonnegativity multipliers $\eta_{ij} \ge 0$ yields $Q^\star_{ij} = \max(0, R_{ij} - \nu_i - \mu_j - \gamma_{ij})$.
+where $\nu_i = \tilde{\nu}_i / \tilde{w}_i$ and $\tilde{w}_i \gamma_{ij}$ is the signed sum of active multipliers $\alpha_r$ incident to $Q_{ij}$. Substituting $\phi'(x) = \log x$ gives $Q^\star_{ij} = R_{ij}\exp(-\nu_i - \mu_j - \gamma_{ij})$, which is strictly positive when $R_{ij} > 0$ and reduces to~\eqref{eq:ipf} with $b_j = e^{-\mu_j}$ when $\lambda = 0$ ($\alpha_r = 0$). Substituting $\phi'(x) = x$ with nonnegativity multipliers $\eta_{ij} \ge 0$ yields $Q^\star_{ij} = \max(0, R_{ij} - \nu_i - \mu_j - \gamma_{ij})$.
 \end{proof}
 
 \begin{proof}[Proof of Proposition~\ref{prop:pareto}]
-Write $\operatorname{KL}(Q \| R) = \sum_{i,j: R_{ij} > 0} Q_{ij}\log Q_{ij} - \sum_{i,j: R_{ij} > 0} Q_{ij}\log R_{ij}$ (dropping constants since $\sum_{i,j} Q_{ij} = N$). Introducing one epigraph variable $t_{ij}$ per positive entry $R_{ij} > 0$ with $t_{ij} \ge Q_{ij}\log Q_{ij}$ is equivalent to the exponential-cone constraint $(-t_{ij}, Q_{ij}, 1) \in \mathcal{K}_{\exp} = \{(x,y,z) : y > 0,\; z \ge y\exp(x/y)\} \cup \{(x,0,z) : x \le 0, z \ge 0\}$. Combining with the linear equalities of $\mathcal{C}(T)$ and linear inequalities~\eqref{eq:boundaries} yields a convex exponential-cone program of size $O(NJ)$ solved directly by Clarabel \citep{goulart2024clarabel}.
+Write $\operatorname{KL}_{\tilde{w}}(Q \| R) = \sum_{i,j: R_{ij} > 0} \tilde{w}_i Q_{ij}\log Q_{ij} - \sum_{i,j: R_{ij} > 0} \tilde{w}_i Q_{ij}\log R_{ij}$ (dropping constants since $\sum_{i,j} \tilde{w}_i Q_{ij} = N$). Introducing one epigraph variable $t_{ij}$ per positive entry $R_{ij} > 0$ with $t_{ij} \ge Q_{ij}\log Q_{ij}$ is equivalent to the exponential-cone constraint $(-t_{ij}, Q_{ij}, 1) \in \mathcal{K}_{\exp} = \{(x,y,z) : y > 0,\; z \ge y\exp(x/y)\} \cup \{(x,0,z) : x \le 0, z \ge 0\}$, with linear objective coefficient $\tilde{w}_i > 0$ on $t_{ij}$. Combining with the linear equalities of $\mathcal{C}_w(T)$ and linear inequalities~\eqref{eq:boundaries} yields a convex exponential-cone program of size $O(NJ)$ solved directly by Clarabel \citep{goulart2024clarabel}.
 
 For monotonicity, let $0 \le \lambda_1 < \lambda_2$ with optima $Q_1 = Q^\star(\lambda_1)$ and $Q_2 = Q^\star(\lambda_2)$. Optimality gives
 \begin{align*}
-\operatorname{KL}(Q_1 \| R) + \lambda_1 V_A(Q_1) &\le \operatorname{KL}(Q_2 \| R) + \lambda_1 V_A(Q_2), \\
-\operatorname{KL}(Q_2 \| R) + \lambda_2 V_A(Q_2) &\le \operatorname{KL}(Q_1 \| R) + \lambda_2 V_A(Q_1).
+\operatorname{KL}_{\tilde{w}}(Q_1 \| R) + \lambda_1 V_A(Q_1) &\le \operatorname{KL}_{\tilde{w}}(Q_2 \| R) + \lambda_1 V_A(Q_2), \\
+\operatorname{KL}_{\tilde{w}}(Q_2 \| R) + \lambda_2 V_A(Q_2) &\le \operatorname{KL}_{\tilde{w}}(Q_1 \| R) + \lambda_2 V_A(Q_1).
 \end{align*}
-Adding the two inequalities yields $(\lambda_2 - \lambda_1)[V_A(Q_2) - V_A(Q_1)] \le 0$, so $V_A(Q_2) \le V_A(Q_1)$. Substituting back into the first inequality gives $\operatorname{KL}(Q_1 \| R) \le \operatorname{KL}(Q_2 \| R)$.
+Adding the two inequalities yields $(\lambda_2 - \lambda_1)[V_A(Q_2) - V_A(Q_1)] \le 0$, so $V_A(Q_2) \le V_A(Q_1)$. Substituting back into the first inequality gives $\operatorname{KL}_{\tilde{w}}(Q_1 \| R) \le \operatorname{KL}_{\tilde{w}}(Q_2 \| R)$, and multiplying by $W/N > 0$ gives the same monotonicity for $\operatorname{KL}_w(Q^\star(\lambda) \| R)$.
 \end{proof}
 
 \clearpage
