@@ -23,11 +23,25 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Open recommendation update
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
-        with:
-          branch: automation/adjacent-repositories
-          add-paths: README.md
-          commit-message: Update adjacent repositories
-          title: Update adjacent repositories
-          body: Refresh repository recommendations from the scheduled adjacent scan.
-          delete-branch: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_TITLE: Update adjacent repositories
+          PR_BODY: Refresh repository recommendations from the scheduled adjacent scan.
+        run: |
+          git add -- README.md
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B automation/adjacent-repositories
+          git commit -m "$PR_TITLE"
+          gh auth setup-git
+          git push --force origin automation/adjacent-repositories
+          existing_pr="$(gh pr list --head automation/adjacent-repositories --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing_pr" ]; then
+            gh pr edit "$existing_pr" --title "$PR_TITLE" --body "$PR_BODY"
+          else
+            gh pr create --base "$BASE_BRANCH" --head automation/adjacent-repositories --title "$PR_TITLE" --body "$PR_BODY"
+          fi
