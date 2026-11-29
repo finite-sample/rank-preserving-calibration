@@ -146,19 +146,19 @@ def build_synthetic_table(df_syn: pd.DataFrame) -> None:
             ok = sub[sub["converged"]]
             records.append(
                 {
-                    "RMSE to truth": f"{ok['rmse_true'].mean():.4f}"
+                    "RMSE to truth": f"{ok['rmse_true'].mean():.3f}"
                     if len(ok)
                     else "--",
-                    "Brier": f"{ok['brier'].mean():.4f}" if len(ok) else "--",
-                    "NLL": f"{ok['nll'].mean():.4f}" if len(ok) else "--",
-                    "Rank rate": f"{ok['rank_rate'].mean():.4f}" if len(ok) else "--",
+                    "Brier": f"{ok['brier'].mean():.3f}" if len(ok) else "--",
+                    "NLL": f"{ok['nll'].mean():.3f}" if len(ok) else "--",
+                    "Rank rate": f"{ok['rank_rate'].mean():.3f}" if len(ok) else "--",
                     "Max viol.": f"{ok['max_viol'].mean():.3f}" if len(ok) else "--",
                     "Col err": (
                         f"{ok['col_err'].mean():.2f}"
                         if len(ok) and ok["col_err"].mean() >= 0.01
                         else ("$<0.01$" if len(ok) else "--")
                     ),
-                    "Conv. (%)": f"{conv:.0f}",
+                    "Conv. (%)": f"{conv:.1f}",
                 }
             )
             idx_tuples.append((SCENARIO_LABELS[scen], METHOD_LABELS_TABLE[meth]))
@@ -206,7 +206,7 @@ def build_real_summary_table(df_real: pd.DataFrame) -> None:
                     "Conv. (\\%)": f"{conv:.1f}",
                     "$\\Delta$Brier ($\\times 10^3$)": db_str,
                     "$\\Delta$NLL ($\\times 10^3$)": dn_str,
-                    "AUROC": f"{ok['auroc'].mean():.4f}" if len(ok) else "--",
+                    "AUROC": f"{ok['auroc'].mean():.3f}" if len(ok) else "--",
                     "Rank (\\%)": f"{ok['rank_rate'].mean() * 100:.1f}"
                     if len(ok)
                     else "--",
@@ -245,16 +245,16 @@ def build_real_by_dataset_table(df_real: pd.DataFrame) -> None:
                 ok = sub[sub["converged"]]
                 records.append(
                     {
-                        "Brier": f"{ok['brier'].mean():.4f}" if len(ok) else "--",
-                        "NLL": f"{ok['nll'].mean():.4f}" if len(ok) else "--",
-                        "AUROC": f"{ok['auroc'].mean():.4f}" if len(ok) else "--",
-                        "Rank rate": f"{ok['rank_rate'].mean():.4f}"
+                        "Brier": f"{ok['brier'].mean():.3f}" if len(ok) else "--",
+                        "NLL": f"{ok['nll'].mean():.3f}" if len(ok) else "--",
+                        "AUROC": f"{ok['auroc'].mean():.3f}" if len(ok) else "--",
+                        "Rank rate": f"{ok['rank_rate'].mean():.3f}"
                         if len(ok)
                         else "--",
                         "Max viol.": f"{ok['max_viol'].mean():.3f}"
                         if len(ok)
                         else "--",
-                        "Conv. (%)": f"{conv:.0f}",
+                        "Conv. (%)": f"{conv:.1f}",
                     }
                 )
                 idx_tuples.append(
@@ -308,11 +308,11 @@ def build_census_table(df_real: pd.DataFrame) -> None:
             ok = s[s["converged"]]
             records.append(
                 {
-                    "Brier": f"{ok['brier'].mean():.4f}" if len(ok) else "--",
-                    "NLL": f"{ok['nll'].mean():.4f}" if len(ok) else "--",
-                    "ECE": f"{ok['ece'].mean():.4f}" if len(ok) else "--",
-                    "AUROC": f"{ok['auroc'].mean():.4f}" if len(ok) else "--",
-                    "Rank rate": f"{ok['rank_rate'].mean():.4f}" if len(ok) else "--",
+                    "Brier": f"{ok['brier'].mean():.3f}" if len(ok) else "--",
+                    "NLL": f"{ok['nll'].mean():.3f}" if len(ok) else "--",
+                    "ECE": f"{ok['ece'].mean():.3f}" if len(ok) else "--",
+                    "AUROC": f"{ok['auroc'].mean():.3f}" if len(ok) else "--",
+                    "Rank rate": f"{ok['rank_rate'].mean():.3f}" if len(ok) else "--",
                     "Max viol.": f"{ok['max_viol'].mean():.3f}" if len(ok) else "--",
                     "Col err": (
                         f"{ok['col_err'].mean():.2f}"
@@ -531,13 +531,13 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
         ):
             ok = s[(s["method"] == meth) & s["converged"]]
             macros[f"{tag}{mtag}Rmse"] = (
-                f"{ok['rmse_true'].mean():.4f}" if len(ok) else "--"
+                f"{ok['rmse_true'].mean():.3f}" if len(ok) else "--"
             )
             macros[f"{tag}{mtag}Rank"] = (
                 f"{ok['rank_rate'].mean() * 100:.1f}" if len(ok) else "--"
             )
             macros[f"{tag}{mtag}Brier"] = (
-                f"{ok['brier'].mean():.4f}" if len(ok) else "--"
+                f"{ok['brier'].mean():.3f}" if len(ok) else "--"
             )
 
     # Tie-handling improvement in synthetic quantized test
@@ -588,9 +588,9 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
             macros[f"{rtag}{mtag}Conv"] = f"{sub_m['converged'].mean() * 100:.1f}"
             ok = sub_m[sub_m["converged"]].set_index(["dataset", "model", "seed"])
             macros[f"{rtag}{mtag}Brier"] = (
-                f"{ok['brier'].mean():.4f}" if len(ok) else "--"
+                f"{ok['brier'].mean():.3f}" if len(ok) else "--"
             )
-            macros[f"{rtag}{mtag}Nll"] = f"{ok['nll'].mean():.4f}" if len(ok) else "--"
+            macros[f"{rtag}{mtag}Nll"] = f"{ok['nll'].mean():.3f}" if len(ok) else "--"
             macros[f"{rtag}{mtag}Rank"] = (
                 f"{ok['rank_rate'].mean() * 100:.1f}" if len(ok) else "--"
             )
@@ -598,7 +598,7 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
                 f"{ok['max_viol'].mean():.3f}" if len(ok) else "--"
             )
             macros[f"{rtag}{mtag}Auroc"] = (
-                f"{ok['auroc'].mean():.4f}" if len(ok) else "--"
+                f"{ok['auroc'].mean():.3f}" if len(ok) else "--"
             )
             common = ipf_ok.index.intersection(ok.index)
             if len(common):
@@ -620,7 +620,7 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
                 macros[f"{rtag}{mtag}DBrierLo"] = f"{dblo:+.1f}"
                 macros[f"{rtag}{mtag}DBrierHi"] = f"{dbhi:+.1f}"
                 macros[f"{rtag}{mtag}DNll"] = f"{dn:+.1f}"
-                macros[f"{rtag}{mtag}DRank"] = f"{dr:+.2f}"
+                macros[f"{rtag}{mtag}DRank"] = f"{dr:+.1f}"
 
     # US Census CPS (Male -> Female) headline numbers (overall + MLP + LogReg)
     cen = df_real[
@@ -636,8 +636,8 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
         ("temp_kl_soft", "TempKlSoft"),
     ):
         ok = cen[(cen["method"] == meth) & cen["converged"]]
-        macros[f"Cen{mtag}Brier"] = f"{ok['brier'].mean():.4f}" if len(ok) else "--"
-        macros[f"Cen{mtag}Nll"] = f"{ok['nll'].mean():.4f}" if len(ok) else "--"
+        macros[f"Cen{mtag}Brier"] = f"{ok['brier'].mean():.3f}" if len(ok) else "--"
+        macros[f"Cen{mtag}Nll"] = f"{ok['nll'].mean():.3f}" if len(ok) else "--"
         macros[f"Cen{mtag}Rank"] = (
             f"{ok['rank_rate'].mean() * 100:.1f}" if len(ok) else "--"
         )
@@ -647,10 +647,10 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
         for mod, modtag in (("MLP", "Mlp"), ("HGB", "Hgb"), ("LogReg", "Lr")):
             okm = ok[ok["model"] == mod]
             macros[f"Cen{modtag}{mtag}Brier"] = (
-                f"{okm['brier'].mean():.4f}" if len(okm) else "--"
+                f"{okm['brier'].mean():.3f}" if len(okm) else "--"
             )
             macros[f"Cen{modtag}{mtag}Nll"] = (
-                f"{okm['nll'].mean():.4f}" if len(okm) else "--"
+                f"{okm['nll'].mean():.3f}" if len(okm) else "--"
             )
             macros[f"Cen{modtag}{mtag}Rank"] = (
                 f"{okm['rank_rate'].mean() * 100:.1f}" if len(okm) else "--"
@@ -669,8 +669,8 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
         ("temp_kl_soft", "TempKlSoft"),
     ):
         ok = oc[(oc["method"] == meth) & oc["converged"]]
-        macros[f"CovOver{mtag}Brier"] = f"{ok['brier'].mean():.4f}" if len(ok) else "--"
-        macros[f"CovOver{mtag}Nll"] = f"{ok['nll'].mean():.4f}" if len(ok) else "--"
+        macros[f"CovOver{mtag}Brier"] = f"{ok['brier'].mean():.3f}" if len(ok) else "--"
+        macros[f"CovOver{mtag}Nll"] = f"{ok['nll'].mean():.3f}" if len(ok) else "--"
         macros[f"CovOver{mtag}Rank"] = (
             f"{ok['rank_rate'].mean() * 100:.1f}" if len(ok) else "--"
         )
