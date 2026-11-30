@@ -43,7 +43,7 @@ module-root = ""
 test = [
     "pytest>=8",
     "pytest-cov>=6",
-    "hypothesis>=6.0",
+    "hypothesis>=6.170.17",
     # The strongest tests check the solvers against an independent convex
     # solver. Without cvxpy installed they skip silently, which is how the
     # cross-checks in test_qp_solver.py and test_audit_regressions.py were
@@ -54,7 +54,7 @@ test = [
 ]
 dev = [
     { include-group = "test" },
-    "ruff==0.17.5",
+    "ruff==0.17.6",
     "pre-commit>=3.0",
     "pydoclint>=0.3.0",
     "pyright>=1.1.0",
@@ -62,11 +62,11 @@ dev = [
 # sphinx-gallery runs the scripts in docs/examples during the build, so the
 # docs group carries their imports as well as the Sphinx toolchain.
 docs = [
-    "sphinx>=8",
+    "sphinx>=9.2.0",
     "furo",
     "myst-parser>=4",
     "sphinx-gallery>=0.19",
-    "sphinx-autodoc-typehints>=1.25",
+    "sphinx-autodoc-typehints>=3.17.6",
     "sphinx-copybutton",
     # Multiclass brier_score_loss arrived in 1.7.
     "scikit-learn>=1.7",
