@@ -1,111 +1,117 @@
 # Quick Start Guide
 
-This guide will get you started with rank-preserving calibration in just a few minutes.
+This guide walks through the core workflow in `rank_preserving_calibration`:
+diagnosing IPF rank reversals, calibrating with strict or soft KL constraints,
+sweeping the Pareto frontier, weighting poststratification cells, and
+decoupling temperature scaling from the ranking anchor.
 
-## Basic Usage
+## 1. Diagnose IPF Reversals First
 
-The most common use case is calibrating multiclass probabilities using Dykstra's method:
+Before adding rank constraints, check whether standard Iterative Proportional
+Fitting (IPF) actually reverses within-class rankings on your table. Target
+marginals are always passed as class shares summing to `1.0` (if you have
+counts, pass `counts / counts.sum()`).
 
 ```python
 import numpy as np
-from rank_preserving_calibration import calibrate_dykstra
+import rank_preserving_calibration as rpc
 
-# Create example probability matrix (100 samples, 3 classes)
-np.random.seed(42)
-P = np.random.dirichlet([2, 1, 1], size=100)
+rng = np.random.default_rng(42)
+probs = rng.dirichlet([2.0, 1.0, 1.0, 1.0], size=150)
+target_shares = np.array([0.15, 0.50, 0.20, 0.15])
 
-# Define target column sums (must sum to number of samples)
-M = np.array([40.0, 35.0, 25.0])  # sums to 100
-
-# Calibrate probabilities
-result = calibrate_dykstra(P, M)
-
-# Access calibrated probabilities
-calibrated_probs = result.Q
-
-print(f"Original column sums: {P.sum(axis=0)}")
-print(f"Target column sums: {M}")
-print(f"Calibrated column sums: {calibrated_probs.sum(axis=0)}")
-print(f"Converged in {result.iterations} iterations")
+diag = rpc.diagnose(probs, target_shares, top_k=3)
+print(f"L1 shift: {diag.l1_shift:.3f}")
+print(f"IPF rank preservation: {diag.rank_preservation_pct:.1f}%")
+print(f"Worst IPF reversal: {diag.max_rank_violation:.3f}")
+for ex in diag.worst_reversals:
+    print(
+        f"  class {ex.class_idx}: row {ex.higher_idx} ({ex.p_higher:.3f} -> {ex.q_higher:.3f}) "
+        f"vs row {ex.lower_idx} ({ex.p_lower:.3f} -> {ex.q_lower:.3f})"
+    )
 ```
 
-## Understanding the Result
+## 2. Calibrate with One Continuous Dial (`rank_penalty`)
 
-The {class}`~rank_preserving_calibration.CalibrationResult` object contains:
+{func}`~rank_preserving_calibration.calibrate` matches `target_shares` via an
+exact weak-order KL exponential-cone program solved by Clarabel. The single
+argument `rank_penalty` spans the entire family:
 
-* `Q`: The calibrated probability matrix
-* `iterations`: Number of iterations until convergence
-* `converged`: Whether the algorithm converged
-* `final_change`: Final relative change between iterations
+* `rank_penalty=None` (default): strict weak-order preservation (zero reversals).
+* `rank_penalty=1.0` (any positive float): soft weak-order KL calibration.
+* `rank_penalty=0.0`: unconstrained IPF.
 
 ```python
-# Check convergence
-if result.converged:
-    print("Algorithm converged successfully")
-else:
-    print(f"Algorithm did not converge (change: {result.final_change:.2e})")
+strict = rpc.calibrate(probs, target_shares)
+soft = rpc.calibrate(probs, target_shares, rank_penalty=1.0)
+ipf = rpc.calibrate(probs, target_shares, rank_penalty=0.0)
+
+print(f"Strict: KL={strict.kl_divergence:.4f}, max_viol={strict.max_rank_violation:.2e}")
+print(f"Soft:   KL={soft.kl_divergence:.4f}, max_viol={soft.max_rank_violation:.3f}")
+print(f"IPF:    KL={ipf.kl_divergence:.4f}, max_viol={ipf.max_rank_violation:.3f}")
 ```
 
-## Nearly Isotonic Calibration
+## 3. Explore the Pareto Frontier
 
-For more flexible calibration that allows small violations of isotonic constraints:
+When you are unsure which `rank_penalty` to choose, sweep the full curve from
+`0.0` (IPF) to `inf` (strict weak-order KL) with
+{func}`~rank_preserving_calibration.pareto`:
 
 ```python
-# Epsilon-slack approach (recommended)
-nearly_params = {"mode": "epsilon", "eps": 0.05}
-result = calibrate_dykstra(P, M, nearly=nearly_params)
-
-# Penalize rank violations instead of bounding them
-from rank_preserving_calibration import calibrate_soft
-
-result = calibrate_soft(P, M, lam_m=100.0, lam_r=1.0)
+frontier = rpc.pareto(probs, target_shares)
+for lam, kl, viol, pct in zip(
+    frontier.lambdas,
+    frontier.kl_divergences,
+    frontier.max_rank_violations,
+    frontier.rank_preservation_pcts,
+    strict=True,
+):
+    print(f"lam={lam:>5g}  KL={kl:.4f}  max_viol={viol:.4f}  rank={pct:5.1f}%")
 ```
 
-## Working with Real Data
+## 4. Weighted Poststratification and Survey Cells
 
-Here's a more realistic example with classifier outputs:
+In MRP and survey weighting, rows often represent demographic or surname cells
+with population counts `row_weights` rather than individual respondents. Pass
+`row_weights` directly; `target_shares` remain class proportions summing to `1.0`:
 
 ```python
-# Simulated classifier probabilities (overconfident)
-n_samples, n_classes = 1000, 4
-
-# Create overconfident predictions
-logits = np.random.normal(0, 2, (n_samples, n_classes))
-logits[:, 0] += 1  # bias toward class 0
-
-# Convert to probabilities
-P = np.exp(logits)
-P = P / P.sum(axis=1, keepdims=True)
-
-# True class proportions (from validation set)
-true_proportions = np.array([0.3, 0.25, 0.25, 0.2])
-M = true_proportions * n_samples
-
-# Calibrate
-result = calibrate_dykstra(P, M, max_iters=5000, tol=1e-8)
-
-print(
-    f"Original accuracy: {np.mean(P.argmax(axis=1) == np.arange(n_samples) % n_classes):.3f}"
+cell_counts = rng.integers(10, 500, size=len(probs)).astype(float)
+weighted = rpc.calibrate(
+    probs,
+    target_shares,
+    row_weights=cell_counts,
+    rank_penalty=1.0,
 )
-print(
-    f"Rank correlation preserved: {np.corrcoef(P.max(axis=1), result.Q.max(axis=1))[0, 1]:.3f}"
-)
+assert weighted.converged
+assert weighted.max_marginal_error < 1e-6
 ```
 
-## Common Parameters
+## 5. Decoupled Temperature Scaling (`Temp + KL soft`)
 
-Key parameters for Dykstra's method:
-
-* `max_iters`: Maximum iterations (default 3000)
-* `tol`: Convergence tolerance (default 1e-7)
-* `verbose`: Print progress information
+If your base classifier is overconfident and you have a source validation split
+`(probs_val, y_val)`, fit a scalar temperature first, pass the softened
+probabilities as `reference`, and keep the original scores as `anchor`:
 
 ```python
-result = calibrate_dykstra(P, M, max_iters=5000, tol=1e-8, verbose=True)
+tau = rpc.fit_temperature(probs_val, y_val)
+res = rpc.calibrate(
+    probs_test,
+    target_shares,
+    reference=rpc.apply_temperature(probs_test, tau),
+    anchor=probs_test,
+    rank_penalty=1.0,
+)
+
+report = rpc.evaluate(res.probs, probs_test, target_shares, y=y_test)
+print(
+    f"Brier={report.brier:.3f}, NLL={report.nll:.3f}, "
+    f"Rank={report.rank_preservation_pct:.1f}%"
+)
 ```
 
 ## Next Steps
 
-* Learn about the {doc}`theory` behind rank-preserving calibration
-* Explore detailed {doc}`examples <examples/index>` and use cases
-* Check the full {doc}`api` reference
+* Read {doc}`theory` for the formal results behind KL vs. Euclidean calibration.
+* Run the executable {doc}`examples <examples/index>`.
+* Inspect the full {doc}`api` reference.

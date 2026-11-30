@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "rank_preserving_calibration"
-version = "0.12.0"
-description = "Rank-preserving calibration of multiclass probabilities: exact QP, Dykstra's projections, KL and soft-penalty variants."
+version = "1.0.0"
+description = "Rank-preserving marginal calibration for multiclass probabilities via weak-order KL exponential-cone programming."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -13,7 +13,7 @@ requires-python = ">=3.13"
 authors = [
   { name = "Gaurav Sood" },
 ]
-keywords = ["calibration", "machine learning", "multiclass", "isotonic", "dykstra", "quadratic programming"]
+keywords = ["calibration", "multiclass", "marginal-calibration", "ipf", "kl-divergence", "isotonic", "survey-statistics", "mrp"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
@@ -110,7 +110,6 @@ convention = "google"
 "tests/**" = ["S101", "D", "ARG", "SLF", "N802"]
 "docs/**" = ["D"]
 "docs/examples/*.py" = ["D", "T201"]
-"rank_preserving_calibration/metrics.py" = ["E702", "RUF034"]  # Allow compact coding style with semicolons in metrics
 
 [tool.ruff.lint.isort]
 known-first-party = ["rank_preserving_calibration"]
@@ -161,20 +160,6 @@ log_level = "INFO"
 xfail_strict = true
 filterwarnings = [
     "error",
-    # Both are this package's own advisories, and both are accurate.
-    #
-    # The KL soft solver plateaus rather than reaching tol=1e-6: on the
-    # N=15, J=3, seed=42 case the final change settles near 1.4e-5 and
-    # stays there from 20k iterations through 100k, so raising max_iters
-    # only costs time. Worth revisiting in the solver, not by muting it.
-    #
-    # The feasibility advisory fires where tests deliberately build
-    # matrices whose row sums cannot meet the column totals, which is
-    # most of the Hypothesis-generated space. Tests that are *about*
-    # that warning already assert it with pytest.warns, which sees it
-    # regardless of this filter.
-    "ignore:KL soft calibration did not converge:UserWarning",
-    "ignore:Sum of M .* must equal:UserWarning",
 ]
 addopts = ["--strict-config", "--strict-markers", "-ra"]
 

@@ -10,7 +10,7 @@
 \graphicspath{{generated/}}
 \input{generated/numbers}
 
-\title{Rank-Preserving Marginal Calibration for Multiclass Probabilities\thanks{Software and replication materials: \url{https://github.com/finite-sample/rank-preserving-calibration} (v0.12.0).}}
+\title{Rank-Preserving Marginal Calibration for Multiclass Probabilities\thanks{Software and replication materials: \url{https://github.com/finite-sample/rank-preserving-calibration} (v1.0.0).}}
 
 \author{Gaurav Sood}
 \date{}
@@ -153,7 +153,7 @@ For any $R \in \mathbb{R}_+^{N \times J}$, anchor $A$, positive weights $w \in \
 \end{enumerate}
 \end{proposition}
 
-In \texttt{rank-preserving-calibration} v0.12.0, both the direct strict weak-order problem ($v \equiv 0$) and the soft problem~\eqref{eq:soft} are solved to interior-point accuracy via Clarabel \citep{goulart2024clarabel}, avoiding the stalling of alternating Bregman projections \citep{bauschke2000} and Euclidean Dykstra \citep{dykstra1983,duchi2008,condat2016}. Appendix~\ref{app:proofs} gives the sparse conic matrix construction.
+In \texttt{rank-preserving-calibration} v1.0.0, both the direct strict weak-order problem ($v \equiv 0$) and the soft problem~\eqref{eq:soft} are solved to interior-point accuracy via Clarabel \citep{goulart2024clarabel}, avoiding the stalling of alternating Bregman projections \citep{bauschke2000} and Euclidean Dykstra \citep{dykstra1983,duchi2008,condat2016}. Appendix~\ref{app:proofs} gives the sparse conic matrix construction.
 
 \section{Evidence}
 
@@ -236,7 +236,7 @@ Taken together, the theoretical boundary, the \NumTotalRealRuns{}-run benchmark,
 \item \textbf{Match the penalty $\lambda$ to the shift regime and governance requirement.} Under known pure label shift with a well-calibrated linear model and no ranking constraint, standard IPF is Bayes-optimal. Whenever a nonlinear model is deployed under covariate or subpopulation shift, or when within-class rankings matter, use \texttt{Temp + KL soft} (if a source validation split is available) or \texttt{KL soft} ($\lambda \approx 1\text{--}2$); reserve strict \texttt{KL weak} for settings with hard institutional no-reversal rules.
 \end{enumerate}
 
-Three limitations bound these findings. First, all methods operate at the batch level for a given matrix $P \in \mathbb{R}^{N \times J}$ and known target totals $T$; estimating uncertain totals $\hat{T}$ from noisy auxiliary surveys adds sampling variance not modeled here. Second, solving the exponential-cone program scales roughly super-linearly in $NJ$: batches or poststratification tables of $N=200\text{--}400$ rows with $J \le 10$ solve in $0.1\text{--}3$ seconds. When rows represent demographic or surname cells weighted by population counts $w_i$ via \texttt{row\_weights}, large voter files collapse from millions of individuals to a few hundred cells; genuinely distinct ungrouped tables with tens of thousands of rows require stratified batching or first-order splitting. Third, soft KL introduces a penalty parameter $\lambda$; although $\lambda=\SoftLam$ performed consistently across the \NumDatasets{} datasets and \NumModels{} model families studied here, exploring the $\lambda$-Pareto frontier via \texttt{calibrate\_kl\_pareto} remains advisable in applied work.
+Three limitations bound these findings. First, all methods operate at the batch level for a given matrix $P \in \mathbb{R}^{N \times J}$ and known target totals $T$; estimating uncertain totals $\hat{T}$ from noisy auxiliary surveys adds sampling variance not modeled here. Second, solving the exponential-cone program scales roughly super-linearly in $NJ$: batches or poststratification tables of $N=200\text{--}400$ rows with $J \le 10$ solve in $0.1\text{--}3$ seconds. When rows represent demographic or surname cells weighted by population counts $w_i$ via \texttt{row\_weights}, large voter files collapse from millions of individuals to a few hundred cells; genuinely distinct ungrouped tables with tens of thousands of rows require stratified batching or first-order splitting. Third, soft KL introduces a penalty parameter $\lambda$; although $\lambda=\SoftLam$ performed consistently across the \NumDatasets{} datasets and \NumModels{} model families studied here, exploring the $\lambda$-Pareto frontier via \texttt{pareto()} remains advisable in applied work.
 
 \clearpage
 {\small

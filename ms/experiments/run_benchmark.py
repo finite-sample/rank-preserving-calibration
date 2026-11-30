@@ -48,18 +48,106 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from types import SimpleNamespace  # noqa: E402
+from scipy.optimize import isotonic_regression  # noqa: E402
+
 from rank_preserving_calibration import (  # noqa: E402
     CalibrationError,
-    calibrate_dykstra,
-    calibrate_ipf,
-    calibrate_kl,
-    calibrate_kl_soft,
-    kl_divergence,
-    top_label_ece,
+    calibrate,
 )
-from rank_preserving_calibration.kl_calibration import (  # noqa: E402
-    _compute_weak_rank_violation,
+from rank_preserving_calibration._metrics import (  # noqa: E402
+    kl_div,
+    weak_rank_violation as _compute_weak_rank_violation,
 )
+
+
+def kl_divergence(Q: np.ndarray, R: np.ndarray) -> float:
+    return kl_div(Q, R) * Q.shape[0]
+
+
+def top_label_ece(y_true: np.ndarray, Q: np.ndarray, n_bins: int = 10) -> float:
+    conf = np.max(Q, axis=1)
+    pred = np.argmax(Q, axis=1)
+    acc = (pred == y_true).astype(float)
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    for lo, hi in zip(edges[:-1], edges[1:], strict=True):
+        mask = (conf >= lo) & (conf <= hi if hi == 1.0 else conf < hi)
+        if np.any(mask):
+            ece += float(mask.mean()) * abs(float(acc[mask].mean() - conf[mask].mean()))
+    return ece
+
+
+def _wrap(res) -> SimpleNamespace:
+    return SimpleNamespace(
+        Q=res.probs,
+        converged=res.converged,
+        kl_divergence=res.kl_divergence * res.probs.shape[0],
+        max_rank_violation=res.max_rank_violation,
+    )
+
+
+def calibrate_ipf(P, T, max_iters=5000, tol=1e-10):
+    return _wrap(calibrate(P, T / T.sum(), rank_penalty=0.0, tol=tol))
+
+
+def calibrate_kl(P, T, R=None, A=None, tol=1e-8, ties="weak"):
+    return _wrap(
+        calibrate(P, T / T.sum(), reference=R, anchor=A, ties=ties, tol=tol)
+    )
+
+
+def calibrate_kl_soft(P, T, lam=1.0, R=None, A=None, tol=1e-8, ties="weak"):
+    return _wrap(
+        calibrate(
+            P,
+            T / T.sum(),
+            rank_penalty=lam,
+            reference=R,
+            anchor=A,
+            ties=ties,
+            tol=tol,
+        )
+    )
+
+
+def calibrate_dykstra(P, T, max_iters=1500, tol=1e-6):
+    """Reference Euclidean Dykstra baseline retained solely for paper benchmarks."""
+    N, J = P.shape
+    Q = P.astype(float, copy=True)
+    U = np.zeros_like(Q)
+    V = np.zeros_like(Q)
+    orders = [np.argsort(P[:, j], kind="mergesort") for j in range(J)]
+    converged = False
+    for _ in range(max_iters):
+        Q_prev = Q.copy()
+        X = Q - U
+        # Row simplex projection (Duchi et al. 2008)
+        S = np.sort(X, axis=1)[:, ::-1]
+        cssv = np.cumsum(S, axis=1) - 1.0
+        ind = np.arange(1, J + 1)[None, :]
+        cond = S - cssv / ind > 0
+        rho = np.sum(cond, axis=1) - 1
+        theta = cssv[np.arange(N), rho] / (rho + 1)
+        Q_row = np.maximum(X - theta[:, None], 0.0)
+        U = Q_row - X
+
+        Y = Q_row - V
+        Q = np.empty_like(Y)
+        for j in range(J):
+            idx = orders[j]
+            iso = np.asarray(isotonic_regression(Y[idx, j]).x, dtype=float)
+            iso += (T[j] - iso.sum()) / N
+            Q[idx, j] = iso
+        V = Q - Y
+
+        row_err = float(np.max(np.abs(Q.sum(axis=1) - 1.0)))
+        col_err = float(np.max(np.abs(Q.sum(axis=0) - T)))
+        change = float(np.linalg.norm(Q - Q_prev) / (np.linalg.norm(Q_prev) + 1e-15))
+        if change < tol and row_err < tol and col_err < tol:
+            converged = True
+            break
+    return SimpleNamespace(Q=Q, converged=converged)
 
 warnings.filterwarnings("ignore")
 

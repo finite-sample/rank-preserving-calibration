@@ -2,39 +2,43 @@
 
 ## Requirements
 
-* Python 3.12 or higher
-* NumPy 1.20 or higher
+* Python 3.13 or higher
+* `numpy>=2.1.0`
+* `scipy>=1.14.1`
+* `clarabel>=0.11.1`
 
-## Basic Installation
-
-Install from PyPI using pip:
+## Install from PyPI
 
 ```bash
-pip install rank_preserving_calibration
+pip install rank-preserving-calibration
+```
+
+Or with `uv`:
+
+```bash
+uv add rank-preserving-calibration
 ```
 
 ## Development Installation
 
-For development, clone the repository and install in editable mode:
+Clone the repository and sync the development dependencies:
 
 ```bash
 git clone https://github.com/finite-sample/rank-preserving-calibration.git
-cd rank_preserving_calibration
-pip install -e .
+cd rank-preserving-calibration
+uv sync --group dev --group docs
 ```
 
 ## Verification
 
-To verify your installation, run:
-
 ```python
-import rank_preserving_calibration
+import rank_preserving_calibration as rpc
 
-print(rank_preserving_calibration.__version__)
+print(rpc.__version__)
 ```
 
-You can also run the test suite:
+Run the test suite:
 
 ```bash
-python -m pytest tests/ -v
+uv run pytest
 ```

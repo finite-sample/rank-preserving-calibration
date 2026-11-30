@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-29
+
+Clean Jobs-to-be-Done API redesign centered on weak-order KL exponential-cone
+calibration, weighted poststratification cells, and scale-free target shares.
+
+### Changed
+- Replaced the 41-symbol pre-1.0 namespace with 12 public exports:
+  `diagnose`, `calibrate`, `pareto`, `evaluate`, `fit_temperature`,
+  `apply_temperature`, `CalibrationResult`, `DiagnosisResult`,
+  `ReversalExample`, `ParetoResult`, `EvaluationResult`, and `CalibrationError`.
+- `calibrate(probs, target_shares, ...)` now defaults to KL divergence
+  (`loss="kl"`), permutation-invariant weak-order tie constraints
+  (`ties="weak"`), and strict rank preservation (`rank_penalty=None`), with
+  `rank_penalty=0.0` for IPF, positive `rank_penalty` for soft KL, and
+  `loss="euclidean"` for the exact Clarabel QP.
+- Target marginals are now always specified as `target_shares` summing to `1.0`,
+  and `max_marginal_error` and `kl_divergence` are reported on a scale-free
+  per-unit basis.
+- Added first-class `row_weights` support (MRP cell counts or survey weights)
+  across `diagnose`, `calibrate`, `pareto`, and `evaluate`.
+- Added `diagnose()` with exact $O(NJ \log N)$ reversal counting and top-$k$
+  worst-reversal reporting, plus `fit_temperature()` / `apply_temperature()`
+  for anchor-reference-decoupled calibration.
+
+### Removed
+- Removed `calibrate_dykstra`, `calibrate_qp`, `calibrate_kl`,
+  `calibrate_kl_soft`, `calibrate_kl_pareto`, `calibrate_ipf`,
+  `calibrate_soft`, `calibrate_two_stage`, `calibrate_ovr_isotonic`, internal
+  proximal helpers, and fragmented metric functions in favor of the unified
+  v1.0 API.
+
 ## [0.12.0] - 2026-11-23
 
 Exact weak-order tie handling in the KL solvers and direct hard-constraint

@@ -1,58 +1,35 @@
 # API Reference
 
-This section contains the complete API documentation for the rank_preserving_calibration package.
+Complete reference for the public API of `rank_preserving_calibration`.
 
-## Main Calibration Functions
+## Core Functions
 
 ```{eval-rst}
-.. automodule:: rank_preserving_calibration.calibration
-   :members: calibrate_dykstra
-   :undoc-members:
-   :show-inheritance:
+.. autofunction:: rank_preserving_calibration.diagnose
+.. autofunction:: rank_preserving_calibration.calibrate
+.. autofunction:: rank_preserving_calibration.pareto
+.. autofunction:: rank_preserving_calibration.evaluate
 ```
 
-## Result Classes
+## Temperature Scaling Helpers
 
 ```{eval-rst}
-.. autoclass:: rank_preserving_calibration.calibration.CalibrationResult
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. autofunction:: rank_preserving_calibration.fit_temperature
+.. autofunction:: rank_preserving_calibration.apply_temperature
 ```
 
-## Nearly Isotonic Functions
+## Result Types and Exceptions
 
 ```{eval-rst}
-.. automodule:: rank_preserving_calibration.nearly
+.. autoclass:: rank_preserving_calibration.CalibrationResult
    :members:
-   :undoc-members:
-   :show-inheritance:
-```
-
-## Evaluation and Metrics
-
-```{eval-rst}
-.. automodule:: rank_preserving_calibration.metrics
+.. autoclass:: rank_preserving_calibration.DiagnosisResult
    :members:
-   :undoc-members:
-   :show-inheritance:
-```
-
-## Exception Classes
-
-```{eval-rst}
-.. autoclass:: rank_preserving_calibration.calibration.CalibrationError
+.. autoclass:: rank_preserving_calibration.ReversalExample
    :members:
-   :undoc-members:
-   :show-inheritance:
-```
-
-## Complete Module Documentation
-
-```{eval-rst}
-.. automodule:: rank_preserving_calibration
+.. autoclass:: rank_preserving_calibration.ParetoResult
    :members:
-   :undoc-members:
-   :show-inheritance:
-   :no-index:
+.. autoclass:: rank_preserving_calibration.EvaluationResult
+   :members:
+.. autoexception:: rank_preserving_calibration.CalibrationError
 ```
