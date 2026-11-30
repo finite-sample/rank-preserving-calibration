@@ -40,9 +40,9 @@ print(
 )
 
 # 2. Calibrate with one continuous dial: rank_penalty
-strict = rpc.calibrate(probs, target_shares)                    # strict weak-order KL
-soft   = rpc.calibrate(probs, target_shares, rank_penalty=1.0)  # soft KL (lambda=1)
-ipf    = rpc.calibrate(probs, target_shares, rank_penalty=0.0)  # unconstrained IPF
+strict = rpc.calibrate(probs, target_shares)  # strict weak-order KL
+soft = rpc.calibrate(probs, target_shares, rank_penalty=1.0)  # soft KL (lambda=1)
+ipf = rpc.calibrate(probs, target_shares, rank_penalty=0.0)  # unconstrained IPF
 
 assert strict.converged and strict.max_rank_violation < 1e-6
 assert soft.converged and soft.max_marginal_error < 1e-6
@@ -81,7 +81,9 @@ res = rpc.calibrate(
 
 # Audit against held-out labels
 report = rpc.evaluate(res.probs, probs_test, target_shares, y=y_test)
-print(f"Brier={report.brier:.3f}, NLL={report.nll:.3f}, Rank={report.rank_preservation_pct:.1f}%")
+print(
+    f"Brier={report.brier:.3f}, NLL={report.nll:.3f}, Rank={report.rank_preservation_pct:.1f}%"
+)
 ```
 
 ## Public API

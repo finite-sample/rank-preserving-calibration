@@ -46,7 +46,9 @@ strict = rpc.calibrate(probs, target_shares)
 soft = rpc.calibrate(probs, target_shares, rank_penalty=1.0)
 ipf = rpc.calibrate(probs, target_shares, rank_penalty=0.0)
 
-print(f"Strict: KL={strict.kl_divergence:.4f}, max_viol={strict.max_rank_violation:.2e}")
+print(
+    f"Strict: KL={strict.kl_divergence:.4f}, max_viol={strict.max_rank_violation:.2e}"
+)
 print(f"Soft:   KL={soft.kl_divergence:.4f}, max_viol={soft.max_rank_violation:.3f}")
 print(f"IPF:    KL={ipf.kl_divergence:.4f}, max_viol={ipf.max_rank_violation:.3f}")
 ```
