@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "rank_preserving_calibration"
 version = "1.0.0"
-description = "Rank-preserving marginal calibration for multiclass probabilities via weak-order KL exponential-cone programming."
+description = "Adjust multiclass probabilities to match known class totals without reversing rankings within a class"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -34,6 +34,7 @@ Homepage = "https://github.com/finite-sample/rank-preserving-calibration"
 Source = "https://github.com/finite-sample/rank-preserving-calibration"
 Issues = "https://github.com/finite-sample/rank-preserving-calibration/issues"
 Documentation = "https://finite-sample.github.io/rank-preserving-calibration/"
+Changelog = "https://github.com/finite-sample/rank-preserving-calibration/blob/main/CHANGELOG.md"
 
 [tool.uv.build-backend]
 module-name = "rank_preserving_calibration"
