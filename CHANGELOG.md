@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-19
+
+### Changed
+
+- The PyPI summary says what the package does: adjust multiclass
+  probabilities to match known class totals without reversing rankings
+  within a class. The project links add the changelog.
+
+No code changed; every function returns what it did in 1.0.0.
+
 ## [1.0.0] - 2026-11-29
 
 Clean Jobs-to-be-Done API redesign centered on weak-order KL exponential-cone
