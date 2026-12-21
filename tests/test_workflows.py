@@ -14,6 +14,7 @@ from rank_preserving_calibration import (
     fit_temperature,
     pareto,
 )
+from rank_preserving_calibration._metrics import count_rank_reversals
 
 
 def _brute_force_reversals(
@@ -31,6 +32,13 @@ def _brute_force_reversals(
         n_rev += int((strict & (qi > qj + tol)).sum())
     pct = 100.0 if n_tot == 0 else 100.0 * (n_tot - n_rev) / n_tot
     return n_rev, n_tot, pct
+
+
+@pytest.mark.parametrize("tol", [0.0, 1e-6, 0.125])
+def test_rank_reversals_with_ties_and_threshold_equality(tol):
+    A = np.array([[2, 1], [1, 1], [1, 1], [3, 1], [2, 1]])
+    Q = np.array([[0.5, 0.5], [0.625, 0.375], [0.75, 0.25], [0.5, 0.5], [0.25, 0.75]])
+    assert count_rank_reversals(Q, A, tol=tol) == _brute_force_reversals(Q, A, tol)
 
 
 class TestDiagnose:

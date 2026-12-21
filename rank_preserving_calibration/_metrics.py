@@ -161,21 +161,22 @@ def count_rank_reversals(
             continue
 
         # Coordinate-compress q and q + tol together for exact Fenwick queries.
-        coords = np.unique(np.concatenate([q_sorted, q_sorted + tol]))
+        thresholds = q_sorted + tol
+        coords = np.unique(np.concatenate([q_sorted, thresholds]))
+        # Ranks are fixed for the column. Only the counts change between tie groups.
+        query_ranks = np.searchsorted(coords, thresholds, side="right")
+        insert_ranks = np.searchsorted(coords, q_sorted, side="left") + 1
         tree = np.zeros(coords.size + 1, dtype=np.int64)
         inserted = 0
 
         for s, e in zip(starts, ends, strict=True):
-            block_q = q_sorted[s:e]
             block_len = int(e - s)
             if inserted > 0:
                 n_total += inserted * block_len
                 # Count previously inserted values strictly greater than q + tol.
-                ranks = np.searchsorted(coords, block_q + tol, side="right")
-                for r in ranks:
+                for r in query_ranks[s:e]:
                     n_reversed += inserted - _bit_sum(tree, int(r))
-            ins_ranks = np.searchsorted(coords, block_q, side="left") + 1
-            for r in ins_ranks:
+            for r in insert_ranks[s:e]:
                 _bit_add(tree, int(r), 1)
             inserted += block_len
 
