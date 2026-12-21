@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-20
+
 ### Changed
 
 - Batch rank lookups by column to speed up reversal counting when scores have few ties.
 - Find the worst reversals with running maxima and keep only the requested examples per class.
+  On 10,000 rows with four classes and distinct scores, median `diagnose()` time fell
+  from 448 to 189 ms across six paired trials. All diagnostic outputs matched 1.0.1 exactly.
 
 ## [1.0.1] - 2026-12-19
 
