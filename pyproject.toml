@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "rank_preserving_calibration"
-version = "1.0.1"
+version = "1.0.2"
 description = "Adjust multiclass probabilities to match known class totals without reversing rankings within a class"
 readme = "README.md"
 license = "MIT"

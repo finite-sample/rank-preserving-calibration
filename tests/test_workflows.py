@@ -14,6 +14,10 @@ from rank_preserving_calibration import (
     fit_temperature,
     pareto,
 )
+from rank_preserving_calibration._metrics import (
+    count_rank_reversals,
+    find_worst_reversals,
+)
 
 
 def _brute_force_reversals(
@@ -31,6 +35,32 @@ def _brute_force_reversals(
         n_rev += int((strict & (qi > qj + tol)).sum())
     pct = 100.0 if n_tot == 0 else 100.0 * (n_tot - n_rev) / n_tot
     return n_rev, n_tot, pct
+
+
+@pytest.mark.parametrize("tol", [0.0, 1e-6, 0.125])
+def test_rank_reversals_with_ties_and_threshold_equality(tol):
+    A = np.array([[2, 1], [1, 1], [1, 1], [3, 1], [2, 1]])
+    Q = np.array([[0.5, 0.5], [0.625, 0.375], [0.75, 0.25], [0.5, 0.5], [0.25, 0.75]])
+    assert count_rank_reversals(Q, A, tol=tol) == _brute_force_reversals(Q, A, tol)
+
+
+def test_worst_reversal_ties_and_threshold():
+    A = np.array([[2, 1], [1, 1], [1, 1], [3, 1], [2, 1], [4, 1]])
+    Q = np.array([[0.5], [0.75], [0.75], [0.5], [0.875], [0.75]])
+    Q = np.column_stack((Q, 1 - Q))
+    examples = find_worst_reversals(Q, A, tol=0.125)
+    assert [(e.higher_idx, e.lower_idx, e.gap) for e in examples] == [
+        (3, 4, 0.375),
+        (0, 1, 0.25),
+    ]
+    assert find_worst_reversals(Q, A, tol=0.125, top_k=1) == examples[:1]
+
+
+def test_equal_gaps_keep_first_row_at_cutoff():
+    A = np.array([[1], [2], [2], [3]])
+    Q = np.array([[0.75], [0.25], [0.25], [0.25]])
+    examples = find_worst_reversals(Q, A, top_k=2)
+    assert [(e.higher_idx, e.lower_idx) for e in examples] == [(1, 0), (2, 0)]
 
 
 class TestDiagnose:
