@@ -81,7 +81,8 @@ class DiagnosisResult:
         l1_rank_violation: Total L1 weak-order hinge violation under IPF.
         rank_preservation_pct: Percentage of strictly ordered pairs kept by IPF.
         n_reversed_pairs: Count of strictly ordered pairs reversed by IPF.
-        worst_reversals: Up to ``top_k`` largest reversed pairs.
+        worst_reversals: Up to ``top_k`` examples, with at most one per
+            higher-ranked row per class.
     """
 
     ipf_probs: np.ndarray

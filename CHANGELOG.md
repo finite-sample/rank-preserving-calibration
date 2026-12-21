@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Batch rank lookups by column to speed up reversal counting when scores have few ties.
+- Find the worst reversals with running maxima and keep only the requested examples per class.
 
 ## [1.0.1] - 2026-12-19
 

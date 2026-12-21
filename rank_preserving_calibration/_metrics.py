@@ -189,7 +189,7 @@ def count_rank_reversals(
 def find_worst_reversals(
     Q: np.ndarray, A: np.ndarray, *, top_k: int = 5, tol: float = 1e-6
 ) -> list[ReversalExample]:
-    """Find up to ``top_k`` largest within-class reversals in ``O(N J log N)``.
+    """Find up to ``top_k`` reversal examples in ``O(N J log N)``.
 
     Args:
         Q: Calibrated probability matrix of shape ``(N, J)``.
@@ -209,38 +209,35 @@ def find_worst_reversals(
         order = np.argsort(a_col, kind="mergesort")
         a_sorted = a_col[order]
         boundaries = np.flatnonzero(np.diff(a_sorted) > 0) + 1
-        starts = np.r_[0, boundaries]
-        ends = np.r_[boundaries, a_sorted.size]
-        if starts.size <= 1:
+        if not boundaries.size:
             continue
 
-        # Track the highest Q seen in all strictly lower anchor blocks.
-        best_lower_idx = -1
-        best_lower_q = -np.inf
-        for s, e in zip(starts, ends, strict=True):
-            block_rows = order[s:e]
-            if best_lower_idx >= 0:
-                for row_idx in block_rows:
-                    r_int = int(row_idx)
-                    gap = best_lower_q - float(q_col[r_int])
-                    if gap > tol:
-                        candidates.append(
-                            ReversalExample(
-                                class_idx=j,
-                                higher_idx=r_int,
-                                lower_idx=best_lower_idx,
-                                p_higher=float(a_col[r_int]),
-                                p_lower=float(a_col[best_lower_idx]),
-                                q_higher=float(q_col[r_int]),
-                                q_lower=best_lower_q,
-                                gap=gap,
-                            )
-                        )
-            block_q = q_col[block_rows]
-            arg = int(np.argmax(block_q))
-            if float(block_q[arg]) > best_lower_q:
-                best_lower_q = float(block_q[arg])
-                best_lower_idx = int(block_rows[arg])
+        # At each tied group's start, use the first maximum strictly before it.
+        # A left search preserves the original winner when scores tie.
+        scores = q_col[order].astype(float, copy=False)
+        maxima = np.maximum.accumulate(scores)
+        winners = np.searchsorted(maxima, maxima[boundaries - 1], side="left")
+        lower = np.repeat(winners, np.diff(np.r_[boundaries, order.size]))
+        higher = order[boundaries[0] :]
+        gaps = scores[lower] - scores[boundaries[0] :]
+
+        # Only the best top_k in each column can survive the final stable sort.
+        eligible = np.flatnonzero(gaps > tol)
+        for pos in eligible[np.argsort(-gaps[eligible], kind="stable")[:top_k]]:
+            hi = int(higher[pos])
+            lo = int(order[lower[pos]])
+            candidates.append(
+                ReversalExample(
+                    class_idx=j,
+                    higher_idx=hi,
+                    lower_idx=lo,
+                    p_higher=float(a_col[hi]),
+                    p_lower=float(a_col[lo]),
+                    q_higher=float(q_col[hi]),
+                    q_lower=float(q_col[lo]),
+                    gap=float(gaps[pos]),
+                )
+            )
 
     candidates.sort(key=lambda ex: ex.gap, reverse=True)
     return candidates[:top_k]

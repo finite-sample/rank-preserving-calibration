@@ -95,7 +95,10 @@ def diagnose(
 
     Runs weighted Iterative Proportional Fitting (IPF) to match
     ``target_shares`` and reports how large the marginal shift is, how many
-    within-class pairs IPF reverses, and the ``top_k`` largest reversals.
+    within-class pairs IPF reverses, and examples of the largest reversals.
+    The count includes every reversed pair. For each class and each row,
+    the examples consider only the largest gap against a row with a strictly
+    lower original score.
 
     Args:
         probs: Predicted probability matrix of shape ``(N, J)``.
@@ -103,7 +106,7 @@ def diagnose(
             ``1.0``.
         row_weights: Optional positive row weights of shape ``(N,)`` (e.g.,
             poststratification cell counts or survey weights).
-        top_k: Number of largest reversed pairs to include in
+        top_k: Maximum number of examples to include in
             ``worst_reversals``.
         tol: IPF convergence tolerance.
 
