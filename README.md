@@ -22,7 +22,7 @@ Runtime dependencies are `numpy`, `scipy`, and `clarabel` on Python 3.13+.
 
 ## Quick Start
 
-Every workflow centers on five jobs: **diagnose**, **calibrate**, **explore the Pareto frontier**, **decouple temperature scaling**, and **audit**. Target marginals are always passed as class shares summing to `1.0` (if you have counts, pass `counts / counts.sum()`).
+Run the examples in order. Pass target class shares that sum to `1.0`. If you have counts, use `counts / counts.sum()`.
 
 ```python
 import numpy as np
@@ -70,6 +70,13 @@ weighted = rpc.calibrate(
 When a base classifier is overconfident and a source validation split `(probs_val, y_val)` is available, temperature-scale the KL reference while anchoring ranks to the original scores:
 
 ```python
+# Simulate labels from less confident probabilities and hold out half the rows.
+label_probs = np.sqrt(probs)
+label_probs /= label_probs.sum(axis=1, keepdims=True)
+labels = np.array([rng.choice(4, p=row) for row in label_probs])
+probs_val, probs_test = np.split(probs, 2)
+y_val, y_test = np.split(labels, 2)
+
 tau = rpc.fit_temperature(probs_val, y_val)
 res = rpc.calibrate(
     probs_test,
