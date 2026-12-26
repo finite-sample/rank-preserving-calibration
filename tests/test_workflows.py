@@ -15,8 +15,8 @@ from rank_preserving_calibration import (
     pareto,
 )
 from rank_preserving_calibration._metrics import (
-    count_rank_reversals,
     find_worst_reversals,
+    rank_counts,
 )
 
 
@@ -41,7 +41,11 @@ def _brute_force_reversals(
 def test_rank_reversals_with_ties_and_threshold_equality(tol):
     A = np.array([[2, 1], [1, 1], [1, 1], [3, 1], [2, 1]])
     Q = np.array([[0.5, 0.5], [0.625, 0.375], [0.75, 0.25], [0.5, 0.5], [0.25, 0.75]])
-    assert count_rank_reversals(Q, A, tol=tol) == _brute_force_reversals(Q, A, tol)
+    counts = rank_counts(Q, A, tol=tol)
+    assert (counts.reversed, counts.total, counts.weak_pct) == _brute_force_reversals(
+        Q, A, tol
+    )
+    assert counts.kept == _brute_force_reversals(Q, -A, tol)[0]
 
 
 def test_worst_reversal_ties_and_threshold():
@@ -254,3 +258,61 @@ class TestValidationErrors:
             fit_temperature(P, [0, 2])
         with pytest.raises(CalibrationError, match="bounds"):
             fit_temperature(P, [0, 1], bounds=(2.0, 1.0))
+
+
+def test_temperature_preserves_support_and_tiny_probabilities():
+    p = np.array([[1, 0], [1, 1e-20]])
+    softened = apply_temperature(p, 20)
+    np.testing.assert_allclose(softened, [[1, 0], [10 / 11, 1 / 11]], atol=0)
+    np.testing.assert_array_equal(apply_temperature([[0.6, 0.4]], 1e-320), [[1, 0]])
+    with pytest.raises(CalibrationError, match="zero probability"):
+        fit_temperature(p, [1, 0])
+    # Four identical forecasts. The optimum matches the 3:1 observed odds.
+    tau = fit_temperature([[0.9, 0.1, 0]] * 4, [0, 0, 0, 1])
+    assert tau == pytest.approx(2, abs=1e-5)
+    with pytest.raises(CalibrationError, match="bounds"):
+        fit_temperature(p, [0, 1], bounds=(1,))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("row", [[1.5, 0], [0.5, 0.4], [1.0000001, 0]])
+def test_malformed_rows_can_be_audited_but_not_scored(row):
+    p = [[0.5, 0.5]]
+    shares = p[0]
+    audit = evaluate([row], p, shares)
+    assert audit.max_row_error == pytest.approx(abs(sum(row) - 1))
+    assert np.isnan(audit.kl_divergence)
+    with pytest.raises(CalibrationError, match="calibrated"):
+        evaluate([row], p, shares, y=[0])
+
+
+def test_diagnose_validates_example_count_before_finding_reversals():
+    for k in (-1, 0.5, True):
+        with pytest.raises(CalibrationError, match="top_k"):
+            diagnose([[0.5, 0.5]], [0.5, 0.5], top_k=k)  # type: ignore[arg-type]
+    assert not diagnose([[0.5, 0.5]], [0.5, 0.5], top_k=0).worst_reversals
+
+
+def test_weak_ties_charge_each_crossing_but_report_one_drop_per_boundary():
+    p = np.array([[0.1, 0.9]] * 2 + [[0.9, 0.1]] * 2)
+    fit = calibrate(
+        p, [0.5, 0.5], reference=p[::-1], rank_penalty=0.2, loss="euclidean"
+    )
+    # By symmetry x = Q[0,0] minimizes 4(x - .9)^2 + .2 * 4 * (2x - 1)_+.
+    assert fit.probs[0, 0] == pytest.approx(0.7, abs=1e-6)
+    assert fit.l1_rank_violation == pytest.approx(2 * (0.7 - 0.3), abs=1e-6)
+
+
+def test_converged_near_deterministic_fit_can_be_scored():
+    rng = np.random.default_rng(4)
+    n = int(rng.integers(4, 30))
+    scores = rng.normal(size=(n, 3)) * rng.choice([1, 5, 20, 60])
+    exp = np.exp(scores - scores.max(axis=1, keepdims=True))
+    p = exp / exp.sum(axis=1, keepdims=True)
+    y = p.argmax(axis=1)
+    target = 0.9 * np.bincount(y, minlength=3) / n + 0.1 / 3
+    fit = calibrate(p, target)
+    assert fit.converged
+    scores = evaluate(fit.probs, p, target, y=y)
+    assert scores.nll is not None
+    assert scores.nll >= 0
+    assert scores.kl_divergence == pytest.approx(fit.kl_divergence)

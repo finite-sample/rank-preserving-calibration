@@ -1,119 +1,302 @@
-"""
-Diagnosing and Controlling Rank Reversals Under Label Shift
-===========================================================
+"""Show paired outcomes across batches and reproduce the original Digits fit."""
 
-A multiclass classifier trained where every digit is equally common is deployed
-where digits 0, 1, and 2 are four times as common as digits 3 through 9, and
-the target shares are known. Standard Iterative Proportional Fitting (IPF)
-matches the target shares exactly but reverses hundreds of within-class
-rankings. Weak-order KL calibration trades off KL divergence against rank
-preservation continuously across ``rank_penalty``.
-"""
+import csv
 
-# %%
-# Train a classifier and construct a shifted target population
-# ------------------------------------------------------------
-import matplotlib.pyplot as plt
 import numpy as np
-from sklearn.datasets import load_digits
-from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.model_selection import train_test_split
+import plotly.graph_objects as go
+from repeat_label_shift import DIGIT_COUNTS, SETTINGS, TABLE, draw, fixed_model
+from threadpoolctl import threadpool_limits
 
 import rank_preserving_calibration as rpc
 
-X, y = load_digits(return_X_y=True)
-X_train_full, X_pool, y_train_full, y_pool = train_test_split(
-    X, y, test_size=0.5, stratify=y, random_state=0
-)
-X_train, X_val, y_train, y_val = train_test_split(
-    X_train_full, y_train_full, test_size=0.25, stratify=y_train_full, random_state=0
-)
+GROUPS = ["Digits fixed", "Digits", "Iris", "Wine"]
+SEEDS = range(1, 21)
 
-model = HistGradientBoostingClassifier(max_iter=80, random_state=0)
-model.fit(X_train, y_train)
-probs_val = model.predict_proba(X_val)
 
-rng = np.random.default_rng(0)
-counts = np.where(np.arange(10) <= 2, 50, 12)
-deploy = np.concatenate(
-    [
-        rng.choice(np.flatnonzero(y_pool == k), n, replace=False)
-        for k, n in enumerate(counts)
-    ]
-)
-X_test, y_test = X_pool[deploy], y_pool[deploy]
-probs_test = model.predict_proba(X_test)
-target_shares = counts / counts.sum()
+def load_results(path):
+    """Check the complete paired design before producing any summaries."""
+    with path.open() as source:
+        rows = list(csv.DictReader(source))
+    batches = {(name, seed) for name in GROUPS for seed in SEEDS}
+    batches.add(("Digits fixed", 0))
+    expected = {(name, seed, key) for name, seed in batches for key in SETTINGS}
+    runs = {}
+    for row in rows:
+        key = row.pop("experiment"), int(row.pop("seed")), row.pop("setting")
+        values = {metric: float(value) for metric, value in row.items()}
+        if key in runs or not np.isfinite(list(values.values())).all():
+            raise ValueError(f"Duplicate or nonfinite run {key}")
+        values["pairs"] = sum(values[k] for k in ("kept", "tied", "reversed"))
+        runs[key] = values
+    if runs.keys() != expected:
+        raise ValueError("Missing or unexpected batches or methods")
 
-# %%
-# Step 1: Diagnose IPF reversals before choosing a constraint
-# -----------------------------------------------------------
-diag = rpc.diagnose(probs_test, target_shares, top_k=3)
-print(
-    f"L1 shift={diag.l1_shift:.3f}, IPF kept {diag.rank_preservation_pct:.1f}% "
-    f"of pairs ({diag.n_reversed_pairs} reversed, "
-    f"max gap={diag.max_rank_violation:.3f})"
-)
+    for name, seed in batches:
+        baseline = runs[name, seed, "IPF"]
+        for setting in SETTINGS:
+            fit = runs[name, seed, setting]
+            counts = [fit[key] for key in ("kept", "tied", "reversed")]
+            if (
+                fit["rows"] != (234 if name.startswith("Digits") else 30)
+                or any(not c.is_integer() for c in counts)
+                or fit["pairs"] != baseline["pairs"]
+                or min(counts) < 0
+                or fit["pairs"] == 0
+                or max(fit["max_row_error"], fit["max_margin_error"]) > 1e-6
+                or (setting == "Hard" and fit["reversed"] != 0)
+                or abs(fit["cost_per_1000"] - 1000 * (fit["brier"] - baseline["brier"]))
+                > 1e-8
+            ):
+                raise ValueError(
+                    f"Inconsistent comparison at {name}, {seed}, {setting}"
+                )
+    return runs
 
-# %%
-# Step 2: Compare IPF, soft KL, strict KL, and decoupled Temp + KL soft
-# ---------------------------------------------------------------------
-tau = rpc.fit_temperature(probs_val, y_val)
-probs_temp = rpc.apply_temperature(probs_test, tau)
 
-methods = {
-    "Original": probs_test,
-    "IPF": rpc.calibrate(probs_test, target_shares, rank_penalty=0.0).probs,
-    "KL soft (lam=1)": rpc.calibrate(probs_test, target_shares, rank_penalty=1.0).probs,
-    "KL strict": rpc.calibrate(probs_test, target_shares).probs,
-    "Temp + KL soft": rpc.calibrate(
-        probs_test,
-        target_shares,
-        reference=probs_temp,
-        anchor=probs_test,
-        rank_penalty=1.0,
-    ).probs,
-}
+def signed(value):
+    """Avoid implying a direction for differences that round to zero."""
+    return f"{value:+.2f}" if round(float(value), 2) else "0.00"
 
-print(f"\n{'Method':<18} {'Brier':>7} {'NLL':>7} {'Rank %':>8} {'MaxMargErr':>11}")
-for name, Q in methods.items():
-    ev = rpc.evaluate(Q, probs_test, target_shares, y=y_test)
-    print(
-        f"{name:<18} {ev.brier:7.3f} {ev.nll:7.3f} "
-        f"{ev.rank_preservation_pct:8.1f} {ev.max_marginal_error:11.2e}"
+
+def cost_color(value):
+    """Use the same precision for color and the two summary columns."""
+    if not round(float(value), 2):
+        return "#728196"
+    return "#006d77" if value < 0 else "#ad451c"
+
+
+def cost_chart(runs):
+    """Give every paired run a point on a common scale, including extremes."""
+    fig = go.Figure()
+    ticks, labels = [], []
+    for group, name in enumerate(GROUPS):
+        first = 14 - 4 * group
+        heading = "Digits · fixed classifier" if group == 0 else f"{name} · refitted"
+        fig.add_annotation(
+            x=0,
+            xref="paper",
+            xanchor="left",
+            y=first + 0.76,
+            text=f"<b>{heading}</b>",
+            bgcolor="white",
+            showarrow=False,
+            font={"size": 14},
+        )
+        for offset, setting in enumerate(["1", "5", "Hard"]):
+            y = first - offset
+            ticks.append(y)
+            labels.append("Hard" if setting == "Hard" else f"Penalty {setting}")
+            costs = np.array([runs[name, s, setting]["cost_per_1000"] for s in SEEDS])
+            fig.add_trace(
+                go.Scatter(
+                    x=costs,
+                    y=y + np.linspace(0.29, -0.29, len(SEEDS)),
+                    mode="markers",
+                    customdata=list(SEEDS),
+                    marker={
+                        "color": [cost_color(c) for c in costs],
+                        "size": 7,
+                        "opacity": 0.72,
+                    },
+                    hovertemplate=(
+                        f"{name} · {setting}<br>Seed %{{customdata}}"
+                        "<br>Change %{x:+.5g}<extra></extra>"
+                    ),
+                )
+            )
+            for shift, value in [
+                (62, signed(np.median(costs))),
+                (125, signed(np.mean(costs))),
+            ]:
+                fig.add_annotation(
+                    x=1,
+                    xref="paper",
+                    xanchor="right",
+                    xshift=shift,
+                    y=y,
+                    text=value,
+                    showarrow=False,
+                    font={"size": 13},
+                )
+    for shift, title in [(62, "Median"), (125, "Mean")]:
+        fig.add_annotation(
+            x=1,
+            xref="paper",
+            xanchor="right",
+            xshift=shift,
+            y=14.76,
+            text=f"<b>{title}</b>",
+            showarrow=False,
+        )
+    fig.update_layout(
+        template="plotly_white",
+        showlegend=False,
+        height=650,
+        updatemenus=[
+            {
+                "type": "buttons",
+                "direction": "right",
+                "x": 0,
+                "y": 1.10,
+                "xanchor": "left",
+                "yanchor": "top",
+                "buttons": [
+                    {
+                        "label": "Full range",
+                        "method": "relayout",
+                        "args": [{"xaxis.autorange": True}],
+                    },
+                    {
+                        "label": "Near zero (±3)",
+                        "method": "relayout",
+                        "args": [{"xaxis.range": [-3, 3], "xaxis.autorange": False}],
+                    },
+                ],
+            }
+        ],
+        margin={"t": 54, "r": 136, "b": 55, "l": 74},
+        font={"family": "Arial, sans-serif", "color": "#213448"},
+        yaxis={
+            "tickvals": ticks,
+            "ticktext": labels,
+            "range": [-0.55, 15.2],
+            "showgrid": False,
+            "zeroline": False,
+            "fixedrange": True,
+        },
+        xaxis={
+            "title": "Brier loss minus IPF, per 1,000",
+            "zeroline": True,
+            "zerolinecolor": "#546574",
+            "zerolinewidth": 1.5,
+            "fixedrange": True,
+        },
     )
+    return fig
 
-# %%
-# Step 3: Plot the lambda-Pareto frontier
-# ---------------------------------------
-frontier = rpc.pareto(
-    probs_test,
-    target_shares,
-    lambdas=[0.0, 0.25, 0.5, 1.0, 2.0, 5.0, float("inf")],
-)
-briers = [
-    rpc.evaluate(Q, probs_test, target_shares, y=y_test).brier for Q in frontier.probs
-]
 
-fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.6))
-axes[0].plot(frontier.rank_preservation_pcts, briers, marker="o", color="#1f4e79")
-axes[0].set_xlabel("Weak-order rank preservation (%)")
-axes[0].set_ylabel("Held-out Brier score")
-axes[0].set_title("Accuracy vs. rank preservation")
+def order_chart(runs):
+    """Measure the change from 1 to 5 on the same twenty Digits batches."""
+    reductions, flips, details = [], [], []
+    for seed in SEEDS:
+        one = runs["Digits fixed", seed, "1"]
+        five = runs["Digits fixed", seed, "5"]
+        reductions.append(one["adjacent_drop"] - five["adjacent_drop"])
+        flips.append(five["reversed"] - one["reversed"])
+        details.append(
+            [seed, one["reversed"], five["reversed"], five["tied"] - one["tied"]]
+        )
+    fig = go.Figure(
+        go.Scatter(
+            x=reductions,
+            y=flips,
+            mode="markers",
+            marker={
+                "size": 10,
+                "color": ["#ad451c" if n > 0 else "#006d77" for n in flips],
+            },
+            customdata=details,
+            hovertemplate=(
+                "Draw %{customdata[0]}<br>Sum of drops fell by %{x:.3f}"
+                "<br>Reversals %{customdata[1]:,d} → %{customdata[2]:,d}"
+                "<br>Change in ties %{customdata[3]:+,d}<extra></extra>"
+            ),
+        )
+    )
+    fig.update_layout(
+        template="plotly_white",
+        height=350,
+        margin={"t": 20, "b": 55, "l": 78, "r": 18},
+        font={"family": "Arial, sans-serif", "color": "#213448"},
+        xaxis={
+            "title": "Decrease in sum of adjacent drops",
+            "rangemode": "tozero",
+            "fixedrange": True,
+        },
+        yaxis={
+            "title": "Change in reversed pairs",
+            "tickformat": ",d",
+            "zeroline": True,
+            "zerolinecolor": "#546574",
+            "zerolinewidth": 1.5,
+            "fixedrange": True,
+        },
+    )
+    return fig
 
-digits = np.arange(10)
-axes[1].bar(digits - 0.2, probs_test.mean(axis=0), width=0.4, label="Original")
-axes[1].bar(
-    digits + 0.2,
-    methods["Temp + KL soft"].mean(axis=0),
-    width=0.4,
-    label="Temp + KL soft",
-)
-axes[1].scatter(digits, target_shares, color="black", zorder=3, label="Target share")
-axes[1].set_xticks(digits)
-axes[1].set_xlabel("Digit class")
-axes[1].set_ylabel("Predicted class share")
-axes[1].set_title("Exact marginal alignment")
-axes[1].legend()
-fig.tight_layout()
-plt.show()
+
+def worked_example(runs):
+    """Run the original Digits example, with validation-only temperature fitting."""
+    with threadpool_limits(limits=1):
+        scores, labels, validation, y_val = fixed_model()
+    p, y = draw(scores, labels, DIGIT_COUNTS, 0)
+    target = np.bincount(y) / len(y)
+    temperature = rpc.fit_temperature(validation, y_val)
+    softened = rpc.apply_temperature(p, temperature)
+    print("Method           Brier x 1000      Kept     Tied  Reversed")
+    losses = {}
+    for name, penalty, reference in [
+        ("IPF", 0, p),
+        ("1", 1, p),
+        ("5", 5, p),
+        ("Hard", None, p),
+        ("Temp + IPF", 0, softened),
+        ("Temp + 1", 1, softened),
+    ]:
+        fit = rpc.calibrate(p, target, reference=reference, rank_penalty=penalty)
+        if not fit.converged:
+            raise RuntimeError(f"Unverified Digits fit for {name}")
+        report = rpc.evaluate(fit.probs, p, target, y=y)
+        losses[name] = np.square(fit.probs - np.eye(len(target))[y]).sum(axis=1)
+        np.testing.assert_allclose(report.brier, losses[name].mean(), atol=1e-10)
+        if name in SETTINGS:
+            archived = runs["Digits fixed", 0, name]
+            np.testing.assert_allclose(
+                report.brier, archived["brier"], atol=1e-5, rtol=0
+            )
+        pairs = report.pairs
+        print(
+            f"{name:<16} {1000 * report.brier:>11.3f}  {pairs.kept:>8,}"
+            f" {pairs.tied:>8,} {pairs.reversed:>9,}"
+        )
+    gain = 1000 * (losses["IPF"] - losses["Hard"])
+    largest = gain.argsort()[-2:][::-1]
+    print(f"\nMean gain from hard order {gain.mean():.3f} per 1,000")
+    for row in largest:
+        print(f"Image {row}, digit {y[row]}, contribution {gain[row] / len(gain):.3f}")
+    print(f"Mean gain on the other images {np.delete(gain, largest).mean():.3f}")
+
+
+def summarize(runs, stream):
+    """Report paired counts for the two soft penalties by experiment."""
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(
+        ["Experiment", "Median drop reduction", "More reversals", "More ties"]
+    )
+    for name in GROUPS:
+        changes = []
+        for seed in SEEDS:
+            one = runs[name, seed, "1"]
+            five = runs[name, seed, "5"]
+            changes.append(
+                [
+                    one["adjacent_drop"] - five["adjacent_drop"],
+                    five["reversed"] > one["reversed"],
+                    five["tied"] > one["tied"],
+                ]
+            )
+        drops, flips, ties = np.array(changes).T
+        writer.writerow(
+            [name, f"{np.median(drops):.3f}", int(sum(flips)), int(sum(ties))]
+        )
+
+
+def build(runs):
+    """Build both charts and run a live comparison on the original sample."""
+    worked_example(runs)
+    return cost_chart(runs), order_chart(runs)
+
+
+if __name__ == "__main__":
+    for chart in build(load_results(TABLE)):
+        chart.show()

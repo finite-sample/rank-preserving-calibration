@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "rank_preserving_calibration"
-version = "1.0.2"
+version = "1.1.0"
 description = "Adjust multiclass probabilities to match known class totals without reversing rankings within a class"
 readme = "README.md"
 license = "MIT"
@@ -60,18 +60,18 @@ dev = [
     "pydoclint>=0.3.0",
     "pyright>=1.1.0",
 ]
-# sphinx-gallery runs the scripts in docs/examples during the build, so the
+# Sphinx runs the example in docs/examples during the build, so the
 # docs group carries their imports as well as the Sphinx toolchain.
 docs = [
     "sphinx>=8",
     "furo",
     "myst-parser>=4",
-    "sphinx-gallery>=0.19",
     "sphinx-autodoc-typehints>=1.25",
     "sphinx-copybutton",
     # Multiclass brier_score_loss arrived in 1.7.
     "scikit-learn>=1.7",
-    "matplotlib>=3.0",
+    "plotly>=6",
+    "threadpoolctl>=3",
     "py-canon @ git+https://github.com/gojiplus/py-canon@v1",
 ]
 
@@ -125,7 +125,7 @@ known_first_party = ["rank_preserving_calibration"]
 
 [tool.deptry.per_rule_ignores]
 # Documentation dependencies are not imported in code but used for building docs
-DEP002 = ["sphinx", "furo", "sphinx-autodoc-typehints", "sphinx-copybutton", "myst-parser", "sphinx-gallery", "scikit-learn", "matplotlib"]
+DEP002 = ["sphinx", "furo", "sphinx-autodoc-typehints", "sphinx-copybutton", "myst-parser", "scikit-learn", "plotly", "threadpoolctl"]
 # Test dependencies used in tests directory
 DEP004 = ["pytest", "hypothesis", "pytest-cov", "cvxpy"]
 

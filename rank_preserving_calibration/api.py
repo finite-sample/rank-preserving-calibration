@@ -1,4 +1,4 @@
-"""Public JTBD API: diagnose, calibrate, pareto, and evaluate."""
+"""Public entry points for adjustment and diagnostics."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from ._conic import solve_kl, solve_qp
 from ._ipf import solve_ipf
 from ._metrics import (
     brier_score,
-    count_rank_reversals,
     find_worst_reversals,
     kl_div,
     nll_score,
+    rank_counts,
     weak_rank_l1,
     weak_rank_violation,
 )
@@ -69,7 +69,7 @@ def _package_calibration_result(
     max_marginal_error = float(np.max(np.abs(w_share @ Q - target_shares)))
     max_viol = weak_rank_violation(Q, A, ties=ties)
     l1_viol = weak_rank_l1(Q, A, ties=ties)
-    _, _, pres_pct = count_rank_reversals(Q, A, tol=max(1e-6, feasibility_tol))
+    pairs = rank_counts(Q, A, tol=1e-6)
     return CalibrationResult(
         probs=Q,
         converged=max(max_row_error, max_marginal_error) <= feasibility_tol,
@@ -78,7 +78,8 @@ def _package_calibration_result(
         max_marginal_error=max_marginal_error,
         max_rank_violation=max_viol,
         l1_rank_violation=l1_viol,
-        rank_preservation_pct=pres_pct,
+        pairs=pairs,
+        rank_preservation_pct=pairs.weak_pct,
         iterations=iterations,
     )
 
@@ -106,7 +107,7 @@ def diagnose(
             ``1.0``.
         row_weights: Optional positive row weights of shape ``(N,)`` (e.g.,
             poststratification cell counts or survey weights).
-        top_k: Maximum number of examples to include in
+        top_k: Nonnegative maximum number of examples to include in
             ``worst_reversals``.
         tol: IPF convergence tolerance.
 
@@ -115,7 +116,7 @@ def diagnose(
         magnitude, and rank-reversal diagnostics.
 
     Raises:
-        CalibrationError: If inputs are invalid.
+        CalibrationError: If inputs are invalid or IPF cannot match the shares.
     """
     P = validate_probs(probs)
     N, J = P.shape
@@ -124,13 +125,20 @@ def diagnose(
     if not np.isfinite(tol) or tol <= 0:
         raise CalibrationError(f"tol must be positive, got {tol}")
 
+    if isinstance(top_k, bool) or not isinstance(top_k, (int, np.integer)) or top_k < 0:
+        raise CalibrationError("top_k must be a nonnegative integer")
+
     w_share = normalized_weights(w, N)
     P_norm = np.divide(P, np.maximum(P.sum(axis=1, keepdims=True), 1e-300))
     emp_shares = w_share @ P_norm
     l1_shift = float(np.sum(np.abs(t_shares - emp_shares)))
 
-    Q_ipf, multipliers, _, _ = solve_ipf(P, t_shares, row_weights=w, tol=tol)
-    n_rev, _, pres_pct = count_rank_reversals(Q_ipf, P, tol=1e-6)
+    Q_ipf, multipliers, _, converged = solve_ipf(P, t_shares, row_weights=w, tol=tol)
+    if not converged:
+        raise CalibrationError(
+            "IPF did not converge. Check target shares and zero entries."
+        )
+    pairs = rank_counts(Q_ipf, P, tol=1e-6)
     worst = find_worst_reversals(Q_ipf, P, top_k=top_k, tol=1e-6)
 
     return DiagnosisResult(
@@ -139,8 +147,9 @@ def diagnose(
         l1_shift=l1_shift,
         max_rank_violation=weak_rank_violation(Q_ipf, P, ties="weak"),
         l1_rank_violation=weak_rank_l1(Q_ipf, P, ties="weak"),
-        rank_preservation_pct=pres_pct,
-        n_reversed_pairs=n_rev,
+        pairs=pairs,
+        rank_preservation_pct=pairs.weak_pct,
+        n_reversed_pairs=pairs.reversed,
         worst_reversals=worst,
     )
 
@@ -171,8 +180,12 @@ def calibrate(
       rank reversals).
     * ``rank_penalty=0.0``: unconstrained marginal matching (weighted IPF under
       ``loss="kl"``).
-    * ``rank_penalty > 0``: soft weak-order calibration charging
-      ``rank_penalty`` per unit of L1 rank violation (e.g., ``1.0``).
+    * ``rank_penalty > 0``: charge per unit of relaxed order constraint.
+      With distinct scores this charges the sum of adjacent drops. With
+      weak ties anywhere in the anchor, each row pays for crossing an
+      ordered block boundary in any column. The reported
+      ``l1_rank_violation`` counts the largest drop per adjacent block
+      pair and can differ from the amount charged.
 
     Args:
         probs: Predicted probability matrix of shape ``(N, J)``.
@@ -194,7 +207,8 @@ def calibrate(
             each other; ``"stable"`` imposes row-index order among ties.
         loss: ``"kl"`` (default, multiplicative exponential-cone solve) or
             ``"euclidean"`` (exact sparse quadratic program).
-        tol: Solver convergence tolerance.
+        tol: Solver stopping tolerance. A hard fit must still meet the
+            fixed 1e-6 margin and order checks.
         verbose: If True, print solver progress.
 
     Returns:
@@ -202,8 +216,8 @@ def calibrate(
         feasibility/rank diagnostics.
 
     Raises:
-        CalibrationError: If inputs are invalid or strict rank preservation
-            cannot be certified.
+        CalibrationError: For invalid inputs, unavailable IPF solutions or
+            failure to certify a requested hard order.
     """
     P = validate_probs(probs)
     N, J = P.shape
@@ -227,9 +241,6 @@ def calibrate(
         if np.isinf(rank_penalty):
             rank_penalty = None
 
-    feas_tol = max(_FEASIBILITY_TOL, 100.0 * tol)
-    rank_tol = max(1e-6, 100.0 * tol)
-
     if loss == "euclidean":
         Q, iterations = solve_qp(
             R,
@@ -241,7 +252,7 @@ def calibrate(
             tol=tol,
             verbose=verbose,
         )
-        return _package_calibration_result(
+        result = _package_calibration_result(
             Q,
             R,
             A,
@@ -249,12 +260,22 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=feas_tol,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
+
+        if rank_penalty is None and (
+            not result.converged or result.max_rank_violation > _FEASIBILITY_TOL
+        ):
+            raise CalibrationError("Cannot certify weak order for Euclidean fit")
+        return result
 
     # loss == "kl"
     if rank_penalty == 0.0:
-        Q_ipf, _, iterations, _ = solve_ipf(R, t_shares, row_weights=w, tol=tol)
+        Q_ipf, _, iterations, converged = solve_ipf(R, t_shares, row_weights=w, tol=tol)
+        if not converged:
+            raise CalibrationError(
+                "IPF did not converge. Check target shares and zero entries."
+            )
         return _package_calibration_result(
             Q_ipf,
             R,
@@ -263,11 +284,11 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=feas_tol,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
 
     if rank_penalty is not None:
-        Q, iterations, achieved = solve_kl(
+        Q, iterations, _ = solve_kl(
             R,
             A,
             t_shares,
@@ -285,12 +306,12 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=max(feas_tol, 10.0 * achieved),
+            feasibility_tol=_FEASIBILITY_TOL,
         )
 
     # Strict rank-preserving KL calibration.
     if ties == "weak":
-        Q, iterations, achieved = solve_kl(
+        Q, iterations, _ = solve_kl(
             R,
             A,
             t_shares,
@@ -300,8 +321,6 @@ def calibrate(
             tol=tol,
             verbose=verbose,
         )
-        eff_feas = max(feas_tol, 10.0 * achieved)
-        eff_rank = max(rank_tol, 10.0 * achieved)
         res = _package_calibration_result(
             Q,
             R,
@@ -310,14 +329,14 @@ def calibrate(
             row_weights=w,
             ties="weak",
             iterations=iterations,
-            feasibility_tol=eff_feas,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
-        if res.converged and res.max_rank_violation <= eff_rank:
+        if res.converged and res.max_rank_violation <= _FEASIBILITY_TOL:
             return res
 
     # Fallback / stable-tie exact-penalty path.
     for lam_exact in (1e3, 1e4, 1e5):
-        Q, iterations, achieved = solve_kl(
+        Q, iterations, _ = solve_kl(
             R,
             A,
             t_shares,
@@ -327,8 +346,6 @@ def calibrate(
             tol=tol,
             verbose=verbose,
         )
-        eff_feas = max(feas_tol, 10.0 * achieved)
-        eff_rank = max(rank_tol, 10.0 * achieved)
         res = _package_calibration_result(
             Q,
             R,
@@ -337,9 +354,9 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=eff_feas,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
-        if res.converged and res.max_rank_violation <= eff_rank:
+        if res.converged and res.max_rank_violation <= _FEASIBILITY_TOL:
             return res
 
     raise CalibrationError(
@@ -362,7 +379,11 @@ def pareto(
     tol: float = 1e-9,
     verbose: bool = False,
 ) -> ParetoResult:
-    """Trace the accuracy vs. rank-preservation Pareto frontier across ``lambdas``.
+    """Trace changes in divergence and rank order across ``lambdas``.
+
+    No labels enter this calculation. Use :func:`evaluate` with held-out
+    labels for predictive loss. The penalty need not reduce the number of
+    reversals or, with weak ties, the reported sum of drops.
 
     Solves :func:`calibrate` over a sorted grid of rank penalties—by default
     spanning ``0.0`` (unconstrained IPF) through soft penalties to ``inf``
@@ -379,7 +400,8 @@ def pareto(
         anchor: Optional ranking anchor matrix ``A``.
         ties: ``"weak"`` (default) or ``"stable"``.
         loss: ``"kl"`` (default) or ``"euclidean"``.
-        tol: Solver convergence tolerance.
+        tol: Solver stopping tolerance. A hard fit must still meet the
+            fixed 1e-6 margin and order checks.
         verbose: If True, print solver progress.
 
     Returns:
@@ -415,6 +437,8 @@ def pareto(
             tol=tol,
             verbose=verbose,
         )
+        if not res.converged:
+            raise CalibrationError(f"Uncertified fit at penalty {lam}")
         probs_list.append(res.probs)
         kl_list.append(res.kl_divergence)
         l1_list.append(res.l1_rank_violation)
@@ -445,7 +469,9 @@ def evaluate(
     """Audit any calibrated probability matrix against marginals, ranks, and labels.
 
     Works on outputs from :func:`calibrate`, IPF, BISG, or any external
-    calibrator.
+    calibrator. Without labels, a row sum error above 1e-6 or an entry
+    above one leaves KL undefined (NaN) but still allows feasibility and
+    rank checks. With labels these inputs raise a CalibrationError.
 
     Args:
         calibrated: Calibrated probability matrix of shape ``(N, J)`` to audit.
@@ -467,6 +493,8 @@ def evaluate(
     Raises:
         CalibrationError: If any input array has invalid shape or values.
     """
+    if not np.isfinite(tol) or tol < 0:
+        raise CalibrationError("tol must be finite and nonnegative")
     Q = validate_probs(calibrated, name="calibrated")
     P = validate_probs(probs, name="probs")
     if Q.shape != P.shape:
@@ -482,11 +510,16 @@ def evaluate(
     w_share = normalized_weights(w, N)
     max_row_error = float(np.max(np.abs(Q.sum(axis=1) - 1.0)))
     max_marginal_error = float(np.max(np.abs(w_share @ Q - t_shares)))
-    _, _, pres_pct = count_rank_reversals(Q, A, tol=tol)
+    pairs = rank_counts(Q, A, tol=tol)
 
     brier: float | None = None
     nll: float | None = None
+    valid_rows = max_row_error <= 1e-6 and not np.any(Q > 1)
     if y is not None:
+        if not valid_rows:
+            raise CalibrationError(
+                "calibrated rows must sum to one and contain probabilities in [0, 1]"
+            )
         y_arr = validate_labels(y, N, J)
         brier = brier_score(Q, y_arr, row_weights=w)
         nll = nll_score(Q, y_arr, row_weights=w)
@@ -494,10 +527,11 @@ def evaluate(
     return EvaluationResult(
         max_row_error=max_row_error,
         max_marginal_error=max_marginal_error,
-        kl_divergence=kl_div(Q, R, row_weights=w),
+        kl_divergence=kl_div(Q, R, row_weights=w) if valid_rows else float("nan"),
         max_rank_violation=weak_rank_violation(Q, A, ties="weak"),
         l1_rank_violation=weak_rank_l1(Q, A, ties="weak"),
-        rank_preservation_pct=pres_pct,
+        pairs=pairs,
+        rank_preservation_pct=pairs.weak_pct,
         brier=brier,
         nll=nll,
     )

@@ -38,6 +38,8 @@ def validate_probs(probs: ArrayLike, *, name: str = "probs") -> np.ndarray:
         raise CalibrationError(f"{name} must contain only finite values")
     if np.any(arr < 0):
         raise CalibrationError(f"{name} must contain non-negative values")
+    if name == "probs" and not np.allclose(arr.sum(axis=1), 1, rtol=0, atol=1e-6):
+        raise CalibrationError("probs rows must sum to one")
     return arr
 
 
@@ -134,6 +136,8 @@ def validate_optional_matrix(
         raise CalibrationError(f"{name} must contain only finite values")
     if non_negative and np.any(arr < 0):
         raise CalibrationError(f"{name} must contain non-negative values")
+    if non_negative and not np.allclose(arr.sum(axis=1), 1, rtol=0, atol=1e-6):
+        raise CalibrationError(f"{name} rows must sum to one")
     return arr
 
 

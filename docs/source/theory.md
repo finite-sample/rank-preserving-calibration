@@ -37,12 +37,14 @@ where $b_1, \dots, b_J > 0$ are chosen so $\sum_i (w_i / W) Q^{\mathrm{IPF}}_{ij
   inverts to $Q^{\mathrm{IPF}}_{i_1 j} < Q^{\mathrm{IPF}}_{i_2 j}$ if and only
   if $\frac{\sum_k b_k P_{i_1 k}}{\sum_k b_k P_{i_2 k}} > \frac{P_{i_1 j}}{P_{i_2 j}}$,
   which enters solely through third-class denominator shifts.
-* **Pure-label-shift impossibility:** When $P$ is the exact calibrated source
-  Bayes posterior and only class priors shift ($P_{\mathrm{tgt}}(X \mid Y) =
-  P_{\mathrm{src}}(X \mid Y)$), $Q^{\mathrm{IPF}}$ is the exact target Bayes
-  posterior. Thus exact Bayes optimality under pure label shift, exact marginal
-  matching, and strict within-class rank preservation are mutually incompatible
-  for $J \ge 3$.
+* **When the target ranking changes.** Under pure label shift the class
+  proportions change but the distribution of features within each class
+  stays fixed. If the source probabilities are the true posterior, multiplying
+  by target-to-source prior ratios and renormalizing gives the target posterior.
+  With three or more classes this can reverse a pair, in which case keeping
+  its original order rules out the target posterior. Some shifts reverse no
+  pairs. Fitting IPF multipliers to a finite batch need not recover the
+  population prior ratios even when the target proportions are known.
 
 ## Weak-Order Block-Boundary Constraints
 
@@ -61,7 +63,7 @@ $$Q_{ij} \le u_{j,k} \quad (\forall i \in B_{j,k},\; k < K_j), \qquad u_{j,k-1} 
 
 This representation (`ties="weak"`, default) is invariant to row permutations
 and yields strictly lower divergence than stable row-index tie sorting
-(`ties="stable"`) whenever any arbitrary intra-tie constraint would be active.
+(`ties="stable"`) exactly when the weak-order optimum violates a stable-sort constraint.
 
 ## Soft $\lambda$-Pareto Frontier and KL vs. Euclidean Geometry
 
@@ -80,10 +82,80 @@ where $v_r \ge 0$ are hinge slacks relaxing the weak-order inequalities.
 * **Additive Euclidean updates (`loss="euclidean"`):** Minimizing squared
   distance yields $Q^\star_{ij} = \max(0, R_{ij} - \nu_i - \mu_j - \gamma_{ij})$,
   which clips small probabilities to zero and distorts log-odds.
-* **Pareto monotonicity:** As $\lambda$ increases from $0$ (IPF) to $\infty$
-  (strict weak-order KL), total L1 rank violation $V_A(Q^\star(\lambda))$ is
-  non-increasing and KL divergence is non-decreasing.
-* **Anchor-reference decoupling:** Separating the KL reference $R$ (e.g.,
-  temperature-scaled probabilities from `apply_temperature`) from the ranking
-  anchor $A = P$ reduces overconfidence without losing original within-class
-  rankings.
+### What the penalty buys
+
+For exact KL solutions, raising $\lambda$ cannot increase the total slack
+charged or decrease KL divergence. This follows by writing the optimality
+inequality at each of two penalties and adding them. The same argument
+applies to squared distance for Euclidean fits. Neither argument controls
+the number of reversed pairs, the number of new ties or prediction loss.
+
+With distinct anchor scores, each slack is a downward step between adjacent
+rows sorted by score. The sum equals `l1_rank_violation`. Stable ordering
+also uses adjacent rows after breaking ties by row index.
+
+With weak ordering and a tie anywhere in the anchor, all columns use the
+ordered boundaries above. Every row pays its own distance past a boundary.
+The diagnostic instead adds the largest downward step at each adjacent
+block pair. For example, if a lower block has adjusted scores $(0.7, 0.7)$
+and the next block has $(0.3, 0.3)$, a boundary at $0.5$ charges four
+crossings of $0.2$. The diagnostic reports one drop of $0.4$. Monotonicity
+applies to the charged sum. Use held-out labels to compare predictive loss.
+
+Choosing a temperature-scaled reference changes the probabilities the fit
+tries to stay close to. Hard order still protects the original ranking up
+to ties when the original probabilities are the anchor. Soft fits may
+reverse pairs. Whether the change improves predictions is an empirical question.
+
+## Keeping strict gaps
+
+Write $m_j=\min_i P_{ij}$ and $c_j=\sum_i w_i(P_{ij}-m_j)/W$.
+Retaining fraction $r$ of each gap implies $Q_{ij}\ge r(P_{ij}-m_j)$
+by comparison with a minimum row. Thus $r c_j\le\pi_j$.
+The largest feasible fraction up to one is
+$r^*=\min(1,\min_{j:c_j>0}\pi_j/c_j)$, with an empty inner minimum
+interpreted as infinity. The formula
+$Q_{ij}=r^*(P_{ij}-m_j)+\pi_j-r^*c_j$ attains the bound.
+The residual is nonnegative and the weighted column means are correct.
+Since each original row sums to one, every adjusted row also sums to one.
+
+With a reference, the quadratic solver minimizes squared movement from
+that reference subject to the same margins and weak order on
+$Q-r^*P$ using the original anchor. Every strict input gap survives
+when $r^*>0$. A guarantee in exact arithmetic can disappear under rounding.
+
+## What the totals say about Brier loss
+
+Let $X_{ij}$ be the unknown joint mass of row $i$ and class $j$.
+Its row sums are $w_i/W$ and its column sums are the known shares.
+For baseline $P$ and candidate $Q$, the gain is
+
+$$
+\sum_i (w_i/W)(\|P_i\|^2-\|Q_i\|^2) + 2\sum_{ij} X_{ij}(Q_{ij}-P_{ij}).
+$$
+
+Minimizing and maximizing this linear expression over all nonnegative
+tables with the stated margins gives sharp bounds. These require exact
+shares for the population scored. Sampling uncertainty in the shares
+is outside the interval.
+
+## Minimizing the worst Brier cost of a strict adjustment
+
+Write $B$ for the reference, $a=w/W$ and $X$ for a possible joint
+distribution with margins $a$ and $\pi$. At the sharp retention above,
+the minimax objective is the maximum of the candidate's excess Brier loss
+over $B$. By transportation duality, minimize
+
+$$
+\frac12\sum_i a_i\|Q_i\|^2 + a^\top u + \pi^\top v
+\quad\text{subject to}\quad u_i + v_j + Q_{ij} \ge B_{ij}.
+$$
+
+The usual probability, margin and gap constraints also apply. The prices
+$u,v$ are unrestricted. The objective omits a constant and divides the
+excess loss by two. Strict convexity in $Q$ makes the adjusted probabilities
+unique, although the prices need not be unique. This uses one extra variable
+per row and class, and one extra inequality per probability. The closest
+adjustment and minimax adjustment have the same gap guarantee. They optimize
+different costs. Neither can uniformly beat a distinct feasible reference
+because that reference may itself be the truth.

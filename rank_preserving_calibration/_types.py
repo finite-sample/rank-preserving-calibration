@@ -38,6 +38,33 @@ class ReversalExample:
     gap: float
 
 
+@dataclass(frozen=True, slots=True)
+class RankCounts:
+    """Outcomes of all originally strict within-class pairs, counted once each.
+
+    Attributes:
+        kept: Pairs still strictly ordered in the original direction.
+        tied: Pairs now within the numerical tolerance.
+        reversed: Pairs ordered in the opposite direction.
+    """
+
+    kept: int
+    tied: int
+    reversed: int
+
+    @property
+    def total(self) -> int:
+        """Return the number of comparable pairs, excluding original ties."""
+        return self.kept + self.tied + self.reversed
+
+    @property
+    def weak_pct(self) -> float:
+        """Return percent without reversals, including ties (100 for no pairs)."""
+        if not self.total:
+            return 100.0
+        return 100.0 * (self.kept + self.tied) / self.total
+
+
 @dataclass(slots=True)
 class CalibrationResult:
     """Output of :func:`~rank_preserving_calibration.calibrate`.
@@ -50,9 +77,9 @@ class CalibrationResult:
         max_marginal_error: Maximum absolute class-share error
             ``|sum_i (w_i / W) q_ij - target_shares_j|``.
         max_rank_violation: Largest weak-order violation across all columns.
-        l1_rank_violation: Total L1 weak-order hinge violation across columns.
-        rank_preservation_pct: Percentage of strictly ordered anchor pairs
-            whose weak ordering survives calibration.
+        l1_rank_violation: Sum of largest drops between adjacent score blocks.
+        pairs: Strictly kept, newly tied and reversed pair counts.
+        rank_preservation_pct: Percentage without reversals, including new ties.
         iterations: Solver iteration count.
     """
 
@@ -63,6 +90,7 @@ class CalibrationResult:
     max_marginal_error: float
     max_rank_violation: float
     l1_rank_violation: float
+    pairs: RankCounts
     rank_preservation_pct: float
     iterations: int
 
@@ -78,8 +106,9 @@ class DiagnosisResult:
         l1_shift: L1 distance between empirical and target class shares in
             ``[0, 2]``.
         max_rank_violation: Largest within-class reversal induced by IPF.
-        l1_rank_violation: Total L1 weak-order hinge violation under IPF.
-        rank_preservation_pct: Percentage of strictly ordered pairs kept by IPF.
+        l1_rank_violation: Sum of largest drops between adjacent score blocks.
+        pairs: Strictly kept, newly tied and reversed pair counts.
+        rank_preservation_pct: Percentage without reversals, including new ties.
         n_reversed_pairs: Count of strictly ordered pairs reversed by IPF.
         worst_reversals: Up to ``top_k`` examples, with at most one per
             higher-ranked row per class.
@@ -90,6 +119,7 @@ class DiagnosisResult:
     l1_shift: float
     max_rank_violation: float
     l1_rank_violation: float
+    pairs: RankCounts
     rank_preservation_pct: float
     n_reversed_pairs: int
     worst_reversals: list[ReversalExample]
@@ -104,7 +134,7 @@ class ParetoResult:
             ``inf``).
         probs: Calibrated probability matrix for each ``lambda``.
         kl_divergences: Mean weighted KL divergence for each solution.
-        l1_rank_violations: Total L1 weak-order violation for each solution.
+        l1_rank_violations: Sum of largest drops between adjacent score blocks.
         max_rank_violations: Maximum weak-order violation for each solution.
         rank_preservation_pcts: Pairwise rank preservation percentage for each
             solution.
@@ -128,8 +158,9 @@ class EvaluationResult:
             ``target_shares``.
         kl_divergence: Mean weighted KL divergence from ``reference``.
         max_rank_violation: Largest weak-order violation against ``anchor``.
-        l1_rank_violation: Total L1 weak-order violation against ``anchor``.
-        rank_preservation_pct: Percentage of strictly ordered anchor pairs kept.
+        l1_rank_violation: Sum of largest drops between adjacent score blocks.
+        pairs: Strictly kept, newly tied and reversed pair counts.
+        rank_preservation_pct: Percentage without reversals, including new ties.
         brier: Weighted multiclass Brier score if labels ``y`` are given,
             else ``None``.
         nll: Weighted multiclass negative log-likelihood if ``y`` is given,
@@ -141,6 +172,7 @@ class EvaluationResult:
     kl_divergence: float
     max_rank_violation: float
     l1_rank_violation: float
+    pairs: RankCounts
     rank_preservation_pct: float
     brier: float | None
     nll: float | None

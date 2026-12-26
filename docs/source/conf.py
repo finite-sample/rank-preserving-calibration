@@ -3,14 +3,18 @@
 # For the full list of built-in configuration values, see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import importlib
+import io
 import sys
 import tomllib  # Python 3.11+
+from contextlib import redirect_stdout
 from pathlib import Path
 
 # Add parent directory to path
 docs_dir = Path(__file__).parent
 project_root = docs_dir.parent.parent
 sys.path.insert(0, str(project_root))
+sys.path.insert(0, str(docs_dir.parent / "examples"))
 
 # Read metadata from pyproject.toml
 pyproject_path = project_root / "pyproject.toml"
@@ -38,7 +42,6 @@ extensions = [
     "sphinx.ext.doctest",
     "sphinx_copybutton",
     "myst_parser",
-    "sphinx_gallery.gen_gallery",
 ]
 
 templates_path = ["_templates"]
@@ -112,13 +115,33 @@ copybutton_prompt_text = r">>> |\.\.\. |\$ |In \[\d*\]: | {2,5}\.\.\.: | {5,8}: 
 copybutton_prompt_is_regexp = True
 copybutton_remove_prompts = True
 
-# Each example runs at build time; an example that raises fails the build.
-sphinx_gallery_conf = {
-    "examples_dirs": "../examples",
-    "gallery_dirs": "examples",
-    "filename_pattern": "/plot_",
-    "download_all_examples": False,
-}
+
+def build_example(app):
+    """Execute the downloadable example and keep its results beside the chart."""
+    example = importlib.import_module("plot_label_shift")
+    runs = example.load_results(example.TABLE)
+    with redirect_stdout(io.StringIO()) as output:
+        charts = example.build(runs)
+    destination = docs_dir / "examples"
+    (destination / "results.txt").write_text(output.getvalue())
+    with (destination / "summary.csv").open("w", newline="") as stream:
+        example.summarize(runs, stream)
+    if app.builder.format == "html":
+        static = Path(app.outdir) / "_static"
+        static.mkdir(parents=True, exist_ok=True)
+        for chart, name in zip(charts, ("digits", "order"), strict=True):
+            chart.write_html(
+                static / f"{name}.html",
+                include_plotlyjs="directory",
+                div_id=name,
+                config={"displayModeBar": False, "responsive": True},
+            )
+
+
+def setup(app):
+    """Fail the documentation build if the example stops working."""
+    app.connect("builder-inited", build_example)
+
 
 # MyST parser configuration
 myst_enable_extensions = [
