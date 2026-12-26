@@ -10,7 +10,7 @@
 ## Install from PyPI
 
 ```bash
-pip install rank-preserving-calibration
+python -m pip install --upgrade rank-preserving-calibration
 ```
 
 Or with `uv`:
@@ -37,7 +37,7 @@ import rank_preserving_calibration as rpc
 print(rpc.__version__)
 ```
 
-Run the test suite:
+From a development checkout, run the test suite with the following command.
 
 ```bash
 uv run pytest

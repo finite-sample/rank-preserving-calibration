@@ -11,10 +11,10 @@ Adjust a table of probabilities to known class shares. Check which comparisons c
 ## Installation
 
 ```bash
-python -m pip install .
+python -m pip install --upgrade rank-preserving-calibration
 ```
 
-Run this command in the checkout for the new methods. The published stable release is available with `python -m pip install rank-preserving-calibration`. Runtime dependencies are `numpy`, `scipy`, and `clarabel` on Python 3.13+.
+Requires Python 3.13 or later. Pip installs NumPy, SciPy and Clarabel automatically.
 
 ## Which problem are you solving?
 
@@ -73,7 +73,7 @@ For every workflow, check `rpc.evaluate(fit.probs, scores, shares).pairs`. It se
 
 Pass finite, nonnegative probabilities with each row summing to one. Keep the class order consistent across inputs. A zero reference probability is a structural zero for KL. IPF cannot put positive mass on a class that has no support. If iterative scaling stalls, the package solves the same margin equations using log multipliers and checks the reconstructed probabilities. It raises `CalibrationError` if it cannot verify a match.
 
-Check `converged` and `max_marginal_error` before using a fit. Share errors are fractions. Multiply by total weight to obtain count errors. A zero assigned to an observed class gives infinite log loss. For predictions rounded for publication, use `evaluate` again on the values users will see.
+For `calibrate`, check `converged` and `max_marginal_error` before using a fit. Share errors are fractions. Multiply by total weight to obtain count errors. A zero assigned to an observed class gives infinite log loss. For predictions rounded for publication, use `evaluate` again on the values users will see.
 
 ### Working with rounded scores
 
@@ -177,13 +177,13 @@ print(
 | Function / Type | Purpose |
 |---|---|
 | `diagnose(probs, target_shares, *, row_weights, top_k)` | Run IPF and inspect shift magnitude, reversed pairs, and worst reversals |
-| `calibrate(probs, target_shares, *, rank_penalty, row_weights, reference, anchor, ties, loss)` | Exact strict KL (`None`), soft KL (`float`), IPF (`0.0`), or Euclidean QP (`loss="euclidean"`) |
+| `calibrate(probs, target_shares, *, rank_penalty, row_weights, reference, anchor, ties, loss)` | KL with no reversals but possible ties (`None`), soft KL (`float`), IPF (`0.0`), or Euclidean QP (`loss="euclidean"`) |
 | `preserve_gaps(probs, target_shares, *, row_weights, reference, objective)` | Keep strict gaps with an affine, closest or minimax adjustment |
 | `brier_gain_bounds(baseline, candidate, target_shares, *, row_weights)` | Bound the prediction gain over all possible tables with known margins |
-| `pareto(probs, target_shares, *, lambdas, ...)` | Trace KL divergence vs. rank violation from $\lambda = 0$ to $\lambda = \infty$ |
+| `pareto(probs, target_shares, *, lambdas, ...)` | Compare divergence and rank violations across penalties from zero to hard order |
 | `fit_temperature(probs, y)` / `apply_temperature(probs, temperature)` | Fit and apply scalar temperature scaling for decoupled `reference` probabilities |
 | `evaluate(calibrated, probs, target_shares, *, row_weights, y)` | Audit simplex feasibility, marginal error, KL divergence, rank violations, Brier, and NLL |
 
 ## Paper and Citation
 
-Details, proofs, and empirical benchmarks are in the accompanying working paper (*Rank-Preserving Marginal Calibration for Multiclass Probabilities*, [PDF](https://gsood.com/research/papers/multiclass-rank-calibration.pdf)).
+See the working paper [*Rank-Preserving Marginal Calibration for Multiclass Probabilities*](https://gsood.com/research/papers/multiclass-rank-calibration.pdf) and the [worked example on Digits, Iris and Wine](https://finite-sample.github.io/rank-preserving-calibration/examples/plot_label_shift.html).
