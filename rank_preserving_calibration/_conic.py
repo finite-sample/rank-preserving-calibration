@@ -287,6 +287,7 @@ def _solve_kl_once(
     )
     sol = solver.solve()
     Q = np.maximum(np.asarray(sol.x[:n], dtype=float), 0.0).reshape(N, J)
+    Q[reference == 0] = 0
     return Q, str(sol.status), int(getattr(sol, "iterations", 0) or 0)
 
 
@@ -349,6 +350,8 @@ def solve_qp(
     ties: str,
     tol: float,
     verbose: bool,
+    gap_fraction: float = 0.0,
+    minimax: bool = False,
 ) -> tuple[np.ndarray, int]:
     """Solve the weighted Euclidean QP projection via Clarabel.
 
@@ -365,6 +368,8 @@ def solve_qp(
         ties: ``"weak"`` or ``"stable"``.
         tol: Target interior-point tolerance.
         verbose: Whether to print Clarabel solver logs.
+        gap_fraction: Minimum retained fraction of each strict anchor gap.
+        minimax: Minimize worst possible Brier cost over the given margins.
 
     Returns:
         Tuple ``(Q, iterations)``.
@@ -379,6 +384,7 @@ def solve_qp(
     M_mean1 = target_shares * N
     w_rep = np.repeat(w_mean1, J)
 
+    base = n + N + J if minimax else n
     unconstrained = lam is not None and lam == 0.0
     if unconstrained:
         rank_blocks: list[sp.csr_matrix] = []
@@ -388,9 +394,13 @@ def solve_qp(
         n_rank_nonneg = 0
     else:
         rank_blocks, rank_b, n_u, n_v, n_rank_nonneg = _build_rank_blocks(
-            anchor, base_vars=n, ties=ties, soft=(lam is not None)
+            anchor, base_vars=base, ties=ties, soft=(lam is not None)
         )
-    n_var = n + n_u + n_v
+        # Impose the same order on Q - r * anchor, including across tie blocks.
+        if gap_fraction:
+            for block, rhs in zip(rank_blocks, rank_b, strict=True):
+                rhs += block[:, :n] @ (gap_fraction * anchor.ravel())
+    n_var = base + n_u + n_v
 
     k = np.arange(n)
     blocks: list[sp.csr_matrix] = [
@@ -407,6 +417,16 @@ def solve_qp(
     b_parts.extend(rank_b)
     n_nonneg = n + n_rank_nonneg
 
+    if minimax:
+        # Dual of max_X <B-Q, X> over tables with the known margins.
+        # One row and one class price suffice: Q_ij + u_i + v_j >= B_ij.
+        cols = np.r_[k, n + k // J, n + N + k % J]
+        blocks.append(
+            sp.csr_matrix((-np.ones(3 * n), (np.tile(k, 3), cols)), shape=(n, n_var))
+        )
+        b_parts.append(-reference.ravel())
+        n_nonneg += n
+
     A_mat = sp.vstack(blocks, format="csc")
     b_vec = np.concatenate(b_parts)
 
@@ -416,9 +436,12 @@ def solve_qp(
     P_mat = sp.diags(P_diag, format="csc")
 
     q_vec = np.zeros(n_var)
-    q_vec[:n] = -w_rep * reference.reshape(-1)
+    if minimax:
+        q_vec[n:base] = np.r_[w_mean1, M_mean1]
+    else:
+        q_vec[:n] = -w_rep * reference.reshape(-1)
     if lam is not None and lam > 0.0 and n_v > 0:
-        q_vec[n + n_u :] = float(lam)
+        q_vec[base + n_u :] = float(lam)
 
     cones = [
         clarabel.ZeroConeT(n_zero),  # type: ignore[attr-defined]
@@ -433,6 +456,14 @@ def solve_qp(
         status = str(sol.status)
         if status in ("Solved", "AlmostSolved"):
             Q = np.maximum(np.asarray(sol.x[:n], dtype=float), 0.0).reshape(N, J)
+            if minimax:
+                # Reprice rows at the returned Q. The resulting feasible
+                # transport dual bounds the cost independently of solver status.
+                v = np.asarray(sol.x[n + N : base])
+                u = (reference - Q - v).max(axis=1)
+                upper = w_share @ (0.5 * (Q**2).sum(1) + u) + target_shares @ v
+                if not abs(upper - sol.obj_val_dual / N) <= 1e-7:
+                    continue
             return Q, int(getattr(sol, "iterations", 0) or 0)
 
     raise CalibrationError(

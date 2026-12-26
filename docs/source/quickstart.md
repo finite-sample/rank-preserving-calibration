@@ -96,6 +96,11 @@ If your base classifier is overconfident and you have a source validation split
 probabilities as `reference`, and keep the original scores as `anchor`:
 
 ```python
+label_probs = np.sqrt(probs)
+label_probs /= label_probs.sum(axis=1, keepdims=True)
+labels = np.array([rng.choice(4, p=row) for row in label_probs])
+probs_val, probs_test = np.split(probs, 2)
+y_val, y_test = np.split(labels, 2)
 tau = rpc.fit_temperature(probs_val, y_val)
 res = rpc.calibrate(
     probs_test,
@@ -111,6 +116,26 @@ print(
     f"Rank={report.rank_preservation_pct:.1f}%"
 )
 ```
+
+## 6. Keep strict comparisons
+
+A weak order can collapse two different scores to a tie. Compare the three
+pair counts and choose a strict adjustment when the distinction must survive.
+
+```python
+print(strict.pairs)
+robust = rpc.preserve_gaps(
+    probs, target_shares, reference=ipf.probs, objective="minimax"
+)
+print(robust.retention)
+print(rpc.evaluate(robust.probs, probs, target_shares, tol=0).pairs)
+print(rpc.brier_gain_bounds(ipf.probs, robust.probs, target_shares))
+```
+
+The bounds assume the **exact** outcome shares are known. A negative lower
+endpoint is a possible loss compared with the reference. For the smallest
+squared movement instead use `objective="closest"`. Without a reference the
+affine solution is faster and keeps the original ties.
 
 ## Next Steps
 

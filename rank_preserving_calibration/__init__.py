@@ -20,6 +20,8 @@ True
 
 from importlib.metadata import PackageNotFoundError, version
 
+from ._bounds import brier_gain_bounds
+from ._gaps import GapResult, preserve_gaps
 from ._temperature import apply_temperature, fit_temperature
 from ._types import (
     CalibrationError,
@@ -27,6 +29,7 @@ from ._types import (
     DiagnosisResult,
     EvaluationResult,
     ParetoResult,
+    RankCounts,
     ReversalExample,
 )
 from .api import calibrate, diagnose, evaluate, pareto
@@ -44,12 +47,16 @@ __all__ = [
     "CalibrationResult",
     "DiagnosisResult",
     "EvaluationResult",
+    "GapResult",
     "ParetoResult",
+    "RankCounts",
     "ReversalExample",
     "apply_temperature",
+    "brier_gain_bounds",
     "calibrate",
     "diagnose",
     "evaluate",
     "fit_temperature",
     "pareto",
+    "preserve_gaps",
 ]

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.special import rel_entr
 
-from ._types import ReversalExample
+from ._types import RankCounts, ReversalExample
 
 
 def kl_div(
     Q: np.ndarray,
     R: np.ndarray,
     row_weights: np.ndarray | None = None,
-    eps: float = 1e-300,
 ) -> float:
     """Compute mean weighted KL divergence ``sum_i (w_i/W) sum_j Q_ij log(Q_ij/R_ij)``.
 
@@ -21,17 +21,11 @@ def kl_div(
         Q: Probability matrix of shape ``(N, J)``.
         R: Reference probability matrix of shape ``(N, J)``.
         row_weights: Optional positive row weights of shape ``(N,)``.
-        eps: Positive threshold below which entries contribute zero.
 
     Returns:
         Non-negative mean KL divergence scalar.
     """
-    mask = Q > eps  # noqa: SIM300
-    kl = np.zeros_like(Q, dtype=np.float64)
-    kl[mask] = Q[mask] * (
-        np.log(np.maximum(Q[mask], eps)) - np.log(np.maximum(R[mask], eps))
-    )
-    row_kl = np.sum(kl, axis=1)
+    row_kl = rel_entr(Q, R).sum(axis=1)
     if row_weights is not None:
         return float(np.average(row_kl, weights=row_weights))
     return float(np.mean(row_kl))
@@ -128,9 +122,7 @@ def _bit_sum(tree: np.ndarray, idx: int) -> int:
     return total
 
 
-def count_rank_reversals(
-    Q: np.ndarray, A: np.ndarray, *, tol: float = 1e-6
-) -> tuple[int, int, float]:
+def rank_counts(Q: np.ndarray, A: np.ndarray, *, tol: float = 1e-6) -> RankCounts:
     """Count exact within-class weak-order reversals in ``O(N J log N)`` time.
 
     A pair ``(i1, i2)`` in column ``j`` is reversed when ``A[i1, j] < A[i2, j]``
@@ -142,8 +134,9 @@ def count_rank_reversals(
         tol: Numerical slack ignoring solver noise on flat segments.
 
     Returns:
-        Tuple ``(n_reversed, n_total, preservation_pct)``.
+        Counts of kept, tied and reversed pairs.
     """
+    n_kept = 0
     n_reversed = 0
     n_total = 0
     for j in range(Q.shape[1]):
@@ -160,12 +153,12 @@ def count_rank_reversals(
         if starts.size <= 1:
             continue
 
-        # Coordinate-compress q and q + tol together for exact Fenwick queries.
-        thresholds = q_sorted + tol
-        coords = np.unique(np.concatenate([q_sorted, thresholds]))
-        # Ranks are fixed for the column. Only the counts change between tie groups.
-        query_ranks = np.searchsorted(coords, thresholds, side="right")
-        insert_ranks = np.searchsorted(coords, q_sorted, side="left") + 1
+        # The two queries partition earlier scores into q_old + tol < q,
+        # q_old > q + tol, and everything between (a newly tied pair).
+        coords, inverse = np.unique(q_sorted, return_inverse=True)
+        query_ranks = np.searchsorted(coords, q_sorted + tol, side="right")
+        kept_ranks = np.searchsorted(coords + tol, q_sorted, side="left")
+        insert_ranks = inverse + 1
         tree = np.zeros(coords.size + 1, dtype=np.int64)
         inserted = 0
 
@@ -174,16 +167,14 @@ def count_rank_reversals(
             if inserted > 0:
                 n_total += inserted * block_len
                 # Count previously inserted values strictly greater than q + tol.
-                for r in query_ranks[s:e]:
+                for r, kept in zip(query_ranks[s:e], kept_ranks[s:e], strict=True):
+                    n_kept += _bit_sum(tree, int(kept))
                     n_reversed += inserted - _bit_sum(tree, int(r))
             for r in insert_ranks[s:e]:
                 _bit_add(tree, int(r), 1)
             inserted += block_len
 
-    if n_total == 0:
-        return 0, 0, 100.0
-    preservation_pct = 100.0 * (n_total - n_reversed) / n_total
-    return n_reversed, n_total, float(preservation_pct)
+    return RankCounts(n_kept, n_total - n_kept - n_reversed, n_reversed)
 
 
 def find_worst_reversals(
@@ -267,7 +258,6 @@ def nll_score(
     Q: np.ndarray,
     y: np.ndarray,
     row_weights: np.ndarray | None = None,
-    eps: float = 1e-12,
 ) -> float:
     """Compute multiclass negative log-likelihood (log loss).
 
@@ -275,14 +265,12 @@ def nll_score(
         Q: Probability matrix of shape ``(N, J)``.
         y: Integer class labels of shape ``(N,)`` in ``{0, ..., J-1}``.
         row_weights: Optional positive row weights of shape ``(N,)``.
-        eps: Clipping floor for probabilities.
 
     Returns:
         Mean (or weighted mean) negative log-likelihood.
     """
-    Q_safe = np.clip(Q, eps, 1.0)
-    Q_safe = Q_safe / Q_safe.sum(axis=1, keepdims=True)
-    row_nll = -np.log(Q_safe[np.arange(Q.shape[0]), y])
+    with np.errstate(divide="ignore"):
+        row_nll = -np.log(Q[np.arange(Q.shape[0]), y])
     if row_weights is not None:
         return float(np.average(row_nll, weights=row_weights))
     return float(np.mean(row_nll))

@@ -7,6 +7,8 @@ Complete reference for the public API of `rank_preserving_calibration`.
 ```{eval-rst}
 .. autofunction:: rank_preserving_calibration.diagnose
 .. autofunction:: rank_preserving_calibration.calibrate
+.. autofunction:: rank_preserving_calibration.preserve_gaps
+.. autofunction:: rank_preserving_calibration.brier_gain_bounds
 .. autofunction:: rank_preserving_calibration.pareto
 .. autofunction:: rank_preserving_calibration.evaluate
 ```
@@ -22,6 +24,10 @@ Complete reference for the public API of `rank_preserving_calibration`.
 
 ```{eval-rst}
 .. autoclass:: rank_preserving_calibration.CalibrationResult
+   :members:
+.. autoclass:: rank_preserving_calibration.RankCounts
+   :members:
+.. autoclass:: rank_preserving_calibration.GapResult
    :members:
 .. autoclass:: rank_preserving_calibration.DiagnosisResult
    :members:

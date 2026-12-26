@@ -15,8 +15,8 @@ from rank_preserving_calibration import (
     pareto,
 )
 from rank_preserving_calibration._metrics import (
-    count_rank_reversals,
     find_worst_reversals,
+    rank_counts,
 )
 
 
@@ -41,7 +41,11 @@ def _brute_force_reversals(
 def test_rank_reversals_with_ties_and_threshold_equality(tol):
     A = np.array([[2, 1], [1, 1], [1, 1], [3, 1], [2, 1]])
     Q = np.array([[0.5, 0.5], [0.625, 0.375], [0.75, 0.25], [0.5, 0.5], [0.25, 0.75]])
-    assert count_rank_reversals(Q, A, tol=tol) == _brute_force_reversals(Q, A, tol)
+    counts = rank_counts(Q, A, tol=tol)
+    assert (counts.reversed, counts.total, counts.weak_pct) == _brute_force_reversals(
+        Q, A, tol
+    )
+    assert counts.kept == _brute_force_reversals(Q, -A, tol)[0]
 
 
 def test_worst_reversal_ties_and_threshold():

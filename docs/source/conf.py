@@ -3,8 +3,11 @@
 # For the full list of built-in configuration values, see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import io
+import runpy
 import sys
 import tomllib  # Python 3.11+
+from contextlib import redirect_stdout
 from pathlib import Path
 
 # Add parent directory to path
@@ -38,7 +41,6 @@ extensions = [
     "sphinx.ext.doctest",
     "sphinx_copybutton",
     "myst_parser",
-    "sphinx_gallery.gen_gallery",
 ]
 
 templates_path = ["_templates"]
@@ -112,13 +114,28 @@ copybutton_prompt_text = r">>> |\.\.\. |\$ |In \[\d*\]: | {2,5}\.\.\.: | {5,8}: 
 copybutton_prompt_is_regexp = True
 copybutton_remove_prompts = True
 
-# Each example runs at build time; an example that raises fails the build.
-sphinx_gallery_conf = {
-    "examples_dirs": "../examples",
-    "gallery_dirs": "examples",
-    "filename_pattern": "/plot_",
-    "download_all_examples": False,
-}
+
+def build_example(app):
+    """Execute the downloadable example and keep its results beside the chart."""
+    path = docs_dir.parent / "examples" / "plot_label_shift.py"
+    with redirect_stdout(io.StringIO()) as output:
+        example = runpy.run_path(str(path))
+    (docs_dir / "examples" / "results.txt").write_text(output.getvalue())
+    if app.builder.format == "html":
+        static = Path(app.outdir) / "_static"
+        static.mkdir(parents=True, exist_ok=True)
+        example["fig"].write_html(
+            static / "digits.html",
+            include_plotlyjs=True,
+            div_id="digits",
+            config={"displayModeBar": False, "responsive": True},
+        )
+
+
+def setup(app):
+    """Fail the documentation build if the example stops working."""
+    app.connect("builder-inited", build_example)
+
 
 # MyST parser configuration
 myst_enable_extensions = [

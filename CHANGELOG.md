@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0rc1]
+
+### Added
+
+- Match exact shares and preserve the largest feasible fraction of all strict gaps with `preserve_gaps`. Optionally minimize squared movement or worst-case Brier cost at that fraction.
+- Bound the Brier gain from any proposed adjustment using `brier_gain_bounds`.
+- Check `result.pairs` on diagnosis, calibration and evaluation results for strict comparisons kept, newly tied and reversed.
+
+### Changed
+
+- The Digits example now compares both temperature-adjusted methods, reports newly tied pairs and runs interactive plots without Pillow.
+- IPF retries difficult tables by solving for log multipliers and reports failure when it cannot match the margins. Invalid input probability rows raise `CalibrationError`.
+- Evaluation reports infinite log loss for an observed outcome assigned zero probability and infinite KL for positive mass outside the reference support. Old scores used clipping.
+
 ## [1.0.2] - 2026-12-20
 
 ### Changed

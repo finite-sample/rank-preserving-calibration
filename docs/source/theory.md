@@ -61,7 +61,7 @@ $$Q_{ij} \le u_{j,k} \quad (\forall i \in B_{j,k},\; k < K_j), \qquad u_{j,k-1} 
 
 This representation (`ties="weak"`, default) is invariant to row permutations
 and yields strictly lower divergence than stable row-index tie sorting
-(`ties="stable"`) whenever any arbitrary intra-tie constraint would be active.
+(`ties="stable"`) exactly when the weak-order optimum violates a stable-sort constraint.
 
 ## Soft $\lambda$-Pareto Frontier and KL vs. Euclidean Geometry
 
@@ -87,3 +87,56 @@ where $v_r \ge 0$ are hinge slacks relaxing the weak-order inequalities.
   temperature-scaled probabilities from `apply_temperature`) from the ranking
   anchor $A = P$ reduces overconfidence without losing original within-class
   rankings.
+
+## Keeping strict gaps
+
+Write $m_j=\min_i P_{ij}$ and $c_j=\sum_i w_i(P_{ij}-m_j)/W$.
+Retaining fraction $r$ of each gap implies $Q_{ij}\ge r(P_{ij}-m_j)$
+by comparison with a minimum row. Thus $r c_j\le\pi_j$.
+The largest feasible fraction up to one is
+$r^*=\min(1,\min_{j:c_j>0}\pi_j/c_j)$, with an empty inner minimum
+interpreted as infinity. The formula
+$Q_{ij}=r^*(P_{ij}-m_j)+\pi_j-r^*c_j$ attains the bound.
+The residual is nonnegative and the weighted column means are correct.
+Since each original row sums to one, every adjusted row also sums to one.
+
+With a reference, the quadratic solver minimizes squared movement from
+that reference subject to the same margins and weak order on
+$Q-r^*P$ using the original anchor. Every strict input gap survives
+when $r^*>0$. A guarantee in exact arithmetic can disappear under rounding.
+
+## What the totals say about Brier loss
+
+Let $X_{ij}$ be the unknown joint mass of row $i$ and class $j$.
+Its row sums are $w_i/W$ and its column sums are the known shares.
+For baseline $P$ and candidate $Q$, the gain is
+
+$$
+\sum_i (w_i/W)(\|P_i\|^2-\|Q_i\|^2) + 2\sum_{ij} X_{ij}(Q_{ij}-P_{ij}).
+$$
+
+Minimizing and maximizing this linear expression over all nonnegative
+tables with the stated margins gives sharp bounds. These require exact
+shares for the population scored. Sampling uncertainty in the shares
+is outside the interval.
+
+## Minimizing the worst Brier cost of a strict adjustment
+
+Write $B$ for the reference, $a=w/W$ and $X$ for a possible joint
+distribution with margins $a$ and $\pi$. At the sharp retention above,
+the minimax objective is the maximum of the candidate's excess Brier loss
+over $B$. By transportation duality, minimize
+
+$$
+\frac12\sum_i a_i\|Q_i\|^2 + a^\top u + \pi^\top v
+\quad\text{subject to}\quad u_i + v_j + Q_{ij} \ge B_{ij}.
+$$
+
+The usual probability, margin and gap constraints also apply. The prices
+$u,v$ are unrestricted. The objective omits a constant and divides the
+excess loss by two. Strict convexity in $Q$ makes the adjusted probabilities
+unique, although the prices need not be unique. This uses one extra variable
+per row and class, and one extra inequality per probability. The closest
+adjustment and minimax adjustment have the same gap guarantee. They optimize
+different costs. Neither can uniformly beat a distinct feasible reference
+because that reference may itself be the truth.
