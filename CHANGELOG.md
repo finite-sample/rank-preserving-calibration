@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Temperature scaling keeps zeros and no longer floors tiny probabilities. Fitting raises `CalibrationError` when an observed class has zero probability.
+- Evaluation rejects label scoring on malformed rows. Without labels it still reports feasibility and rank diagnostics and returns NaN for undefined KL. Diagnosis requires a nonnegative integer for `top_k`.
+- Document the difference between per-row penalties and reported drops when anchor scores tie.
 - KL fits retry reduced-accuracy solutions with rescaled order constraints. If both probability units and basis points stall, the solver also tries percentage points before relaxing its stopping tolerance.
 - Hard fits must meet the same one-in-a-million margin and order tolerances even when the solver retries. Earlier versions could accept larger reversals.
 - The worked example shows all 20 paired runs per experiment on Digits, Iris and Wine. It separates the size and count of reversals, includes a downloadable table and runs interactive plots without Pillow.

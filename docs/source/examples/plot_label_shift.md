@@ -20,7 +20,7 @@ The first group holds the Digits classifier fixed and changes which images enter
 
 ## Why can a larger penalty reverse more pairs?
 
-Sort the cases by their original probability of a particular class. Add up the downward steps in the adjusted scores, then sum over classes. The penalty applies to this sum. A single step can reverse many pairs. For example, 0.20, 0.21, 0.18 and 0.19 have one drop of 0.03 but four reversed pairs.
+Sort the cases by their original probability of a particular class. Add up the downward steps in the adjusted scores, then sum over classes. All input scores within a class are distinct in these batches, so the penalty applies to this sum. With tied input scores the solver can charge several rows at the same boundary. See [how ties change the penalty](../theory.md). A single step can reverse many pairs. For example, 0.20, 0.21, 0.18 and 0.19 have one drop of 0.03 but four reversed pairs.
 
 Each point below compares penalty 5 with penalty 1 on the same fixed-classifier Digits batch. Moving right means the total size of the drops fell. A point **above zero** means more pairs reversed. The comparisons cover every pair of images with distinct original scores within each digit. Adjusted differences within one millionth count as ties.
 

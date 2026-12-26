@@ -77,7 +77,7 @@ class CalibrationResult:
         max_marginal_error: Maximum absolute class-share error
             ``|sum_i (w_i / W) q_ij - target_shares_j|``.
         max_rank_violation: Largest weak-order violation across all columns.
-        l1_rank_violation: Total L1 weak-order hinge violation across columns.
+        l1_rank_violation: Sum of largest drops between adjacent score blocks.
         pairs: Strictly kept, newly tied and reversed pair counts.
         rank_preservation_pct: Percentage without reversals, including new ties.
         iterations: Solver iteration count.
@@ -106,7 +106,7 @@ class DiagnosisResult:
         l1_shift: L1 distance between empirical and target class shares in
             ``[0, 2]``.
         max_rank_violation: Largest within-class reversal induced by IPF.
-        l1_rank_violation: Total L1 weak-order hinge violation under IPF.
+        l1_rank_violation: Sum of largest drops between adjacent score blocks.
         pairs: Strictly kept, newly tied and reversed pair counts.
         rank_preservation_pct: Percentage without reversals, including new ties.
         n_reversed_pairs: Count of strictly ordered pairs reversed by IPF.
@@ -134,7 +134,7 @@ class ParetoResult:
             ``inf``).
         probs: Calibrated probability matrix for each ``lambda``.
         kl_divergences: Mean weighted KL divergence for each solution.
-        l1_rank_violations: Total L1 weak-order violation for each solution.
+        l1_rank_violations: Sum of largest drops between adjacent score blocks.
         max_rank_violations: Maximum weak-order violation for each solution.
         rank_preservation_pcts: Pairwise rank preservation percentage for each
             solution.
@@ -158,7 +158,7 @@ class EvaluationResult:
             ``target_shares``.
         kl_divergence: Mean weighted KL divergence from ``reference``.
         max_rank_violation: Largest weak-order violation against ``anchor``.
-        l1_rank_violation: Total L1 weak-order violation against ``anchor``.
+        l1_rank_violation: Sum of largest drops between adjacent score blocks.
         pairs: Strictly kept, newly tied and reversed pair counts.
         rank_preservation_pct: Percentage without reversals, including new ties.
         brier: Weighted multiclass Brier score if labels ``y`` are given,

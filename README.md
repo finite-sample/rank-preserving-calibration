@@ -140,7 +140,11 @@ weighted = rpc.calibrate(
 )
 ```
 
+A soft penalty charges the size of downward steps in each sorted column when scores are distinct. It can reduce their sum while reversing more pairs. With weak ties anywhere in the input ranking, each row pays for crossing a group boundary. The reported `l1_rank_violation` counts only the largest drop per adjacent group pair.
+
 ### Decoupled Temperature Scaling (`Temp + KL soft`)
+
+Temperature scaling keeps zero probabilities at zero. If an observed validation class has probability zero, no temperature can give finite log loss and `fit_temperature` raises `CalibrationError`.
 
 When a base classifier is overconfident and a source validation split `(probs_val, y_val)` is available, temperature-scale the KL reference while anchoring ranks to the original scores:
 

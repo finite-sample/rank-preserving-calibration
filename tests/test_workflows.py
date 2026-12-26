@@ -258,3 +258,45 @@ class TestValidationErrors:
             fit_temperature(P, [0, 2])
         with pytest.raises(CalibrationError, match="bounds"):
             fit_temperature(P, [0, 1], bounds=(2.0, 1.0))
+
+
+def test_temperature_preserves_support_and_tiny_probabilities():
+    p = np.array([[1, 0], [1, 1e-20]])
+    softened = apply_temperature(p, 20)
+    np.testing.assert_allclose(softened, [[1, 0], [10 / 11, 1 / 11]], atol=0)
+    np.testing.assert_array_equal(apply_temperature([[0.6, 0.4]], 1e-320), [[1, 0]])
+    with pytest.raises(CalibrationError, match="zero probability"):
+        fit_temperature(p, [1, 0])
+    # Four identical forecasts. The optimum matches the 3:1 observed odds.
+    tau = fit_temperature([[0.9, 0.1, 0]] * 4, [0, 0, 0, 1])
+    assert tau == pytest.approx(2, abs=1e-5)
+    with pytest.raises(CalibrationError, match="bounds"):
+        fit_temperature(p, [0, 1], bounds=(1,))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("row", [[1.5, 0], [0.5, 0.4], [1.0000001, 0]])
+def test_malformed_rows_can_be_audited_but_not_scored(row):
+    p = [[0.5, 0.5]]
+    shares = p[0]
+    audit = evaluate([row], p, shares)
+    assert audit.max_row_error == pytest.approx(abs(sum(row) - 1))
+    assert np.isnan(audit.kl_divergence)
+    with pytest.raises(CalibrationError, match="calibrated"):
+        evaluate([row], p, shares, y=[0])
+
+
+def test_diagnose_validates_example_count_before_finding_reversals():
+    for k in (-1, 0.5, True):
+        with pytest.raises(CalibrationError, match="top_k"):
+            diagnose([[0.5, 0.5]], [0.5, 0.5], top_k=k)  # type: ignore[arg-type]
+    assert not diagnose([[0.5, 0.5]], [0.5, 0.5], top_k=0).worst_reversals
+
+
+def test_weak_ties_charge_each_crossing_but_report_one_drop_per_boundary():
+    p = np.array([[0.1, 0.9]] * 2 + [[0.9, 0.1]] * 2)
+    fit = calibrate(
+        p, [0.5, 0.5], reference=p[::-1], rank_penalty=0.2, loss="euclidean"
+    )
+    # By symmetry x = Q[0,0] minimizes 4(x - .9)^2 + .2 * 4 * (2x - 1)_+.
+    assert fit.probs[0, 0] == pytest.approx(0.7, abs=1e-6)
+    assert fit.l1_rank_violation == pytest.approx(2 * (0.7 - 0.3), abs=1e-6)

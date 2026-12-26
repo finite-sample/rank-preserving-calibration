@@ -107,7 +107,7 @@ def diagnose(
             ``1.0``.
         row_weights: Optional positive row weights of shape ``(N,)`` (e.g.,
             poststratification cell counts or survey weights).
-        top_k: Maximum number of examples to include in
+        top_k: Nonnegative maximum number of examples to include in
             ``worst_reversals``.
         tol: IPF convergence tolerance.
 
@@ -124,6 +124,9 @@ def diagnose(
     t_shares = validate_target_shares(target_shares, J)
     if not np.isfinite(tol) or tol <= 0:
         raise CalibrationError(f"tol must be positive, got {tol}")
+
+    if isinstance(top_k, bool) or not isinstance(top_k, (int, np.integer)) or top_k < 0:
+        raise CalibrationError("top_k must be a nonnegative integer")
 
     w_share = normalized_weights(w, N)
     P_norm = np.divide(P, np.maximum(P.sum(axis=1, keepdims=True), 1e-300))
@@ -177,8 +180,12 @@ def calibrate(
       rank reversals).
     * ``rank_penalty=0.0``: unconstrained marginal matching (weighted IPF under
       ``loss="kl"``).
-    * ``rank_penalty > 0``: soft weak-order calibration charging
-      ``rank_penalty`` per unit of L1 rank violation (e.g., ``1.0``).
+    * ``rank_penalty > 0``: charge per unit of relaxed order constraint.
+      With distinct scores this charges the sum of adjacent drops. With
+      weak ties anywhere in the anchor, each row pays for crossing an
+      ordered block boundary in any column. The reported
+      ``l1_rank_violation`` counts the largest drop per adjacent block
+      pair and can differ from the amount charged.
 
     Args:
         probs: Predicted probability matrix of shape ``(N, J)``.
@@ -372,7 +379,11 @@ def pareto(
     tol: float = 1e-9,
     verbose: bool = False,
 ) -> ParetoResult:
-    """Trace the accuracy vs. rank-preservation Pareto frontier across ``lambdas``.
+    """Trace changes in divergence and rank order across ``lambdas``.
+
+    No labels enter this calculation. Use :func:`evaluate` with held-out
+    labels for predictive loss. The penalty need not reduce the number of
+    reversals or, with weak ties, the reported sum of drops.
 
     Solves :func:`calibrate` over a sorted grid of rank penalties—by default
     spanning ``0.0`` (unconstrained IPF) through soft penalties to ``inf``
@@ -458,7 +469,9 @@ def evaluate(
     """Audit any calibrated probability matrix against marginals, ranks, and labels.
 
     Works on outputs from :func:`calibrate`, IPF, BISG, or any external
-    calibrator.
+    calibrator. Without labels, a row sum error above 1e-6 or an entry
+    above one leaves KL undefined (NaN) but still allows feasibility and
+    rank checks. With labels these inputs raise a CalibrationError.
 
     Args:
         calibrated: Calibrated probability matrix of shape ``(N, J)`` to audit.
@@ -501,7 +514,12 @@ def evaluate(
 
     brier: float | None = None
     nll: float | None = None
+    valid_rows = max_row_error <= 1e-6 and not np.any(Q > 1)
     if y is not None:
+        if not valid_rows:
+            raise CalibrationError(
+                "calibrated rows must sum to one and contain probabilities in [0, 1]"
+            )
         y_arr = validate_labels(y, N, J)
         brier = brier_score(Q, y_arr, row_weights=w)
         nll = nll_score(Q, y_arr, row_weights=w)
@@ -509,7 +527,7 @@ def evaluate(
     return EvaluationResult(
         max_row_error=max_row_error,
         max_marginal_error=max_marginal_error,
-        kl_divergence=kl_div(Q, R, row_weights=w),
+        kl_divergence=kl_div(Q, R, row_weights=w) if valid_rows else float("nan"),
         max_rank_violation=weak_rank_violation(Q, A, ties="weak"),
         l1_rank_violation=weak_rank_l1(Q, A, ties="weak"),
         pairs=pairs,
