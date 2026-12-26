@@ -35,10 +35,12 @@ with threadpool_limits(limits=1):
 differences = []
 for seed in range(1, 21):
     draw = np.random.default_rng(seed)
-    rows = np.concatenate([
-        draw.choice(np.flatnonzero(y_pool == digit), count, replace=False)
-        for digit, count in enumerate(counts)
-    ])
+    rows = np.concatenate(
+        [
+            draw.choice(np.flatnonzero(y_pool == digit), count, replace=False)
+            for digit, count in enumerate(counts)
+        ]
+    )
     batch = pool_scores[rows]
     fits = [
         rpc.calibrate(batch, target_shares, rank_penalty=penalty)
@@ -49,11 +51,13 @@ for seed in range(1, 21):
     ipf_fit, one, five, hard = fits
     actual = np.eye(len(counts))[y_pool[rows]]
     losses = [((fit.probs - actual) ** 2).sum(1).mean() for fit in (ipf_fit, hard)]
-    differences.append([
-        1000 * (losses[1] - losses[0]),
-        five.l1_rank_violation - one.l1_rank_violation,
-        five.pairs.reversed - one.pairs.reversed,
-    ])
+    differences.append(
+        [
+            1000 * (losses[1] - losses[0]),
+            five.l1_rank_violation - one.l1_rank_violation,
+            five.pairs.reversed - one.pairs.reversed,
+        ]
+    )
 
 cost, drops, flips = np.array(differences).T
 print((cost > 0).sum(), cost.mean(), np.median(cost))
