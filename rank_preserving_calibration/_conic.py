@@ -201,7 +201,7 @@ def _solve_kl_once(
     ties: str,
     tol: float,
     verbose: bool,
-    scale_order: bool = False,
+    order_scale: float = 1.0,
 ) -> tuple[np.ndarray, str, int]:
     """Solve the weighted KL exponential-cone program at one tolerance."""
     N, J = reference.shape
@@ -243,11 +243,11 @@ def _solve_kl_once(
         b_parts.append(np.zeros(2 * z))
     n_zero = N + J + 2 * z
 
-    if scale_order:
+    if order_scale != 1.0:
         # Near-deterministic scores put many active order constraints close
-        # to zero. Express their residuals in basis points on retry. Every
+        # to zero. Rescale their residuals on retry. Every
         # right-hand side here is zero, so the feasible set is unchanged.
-        rank_blocks = [1e4 * block for block in rank_blocks]
+        rank_blocks = [order_scale * block for block in rank_blocks]
     blocks.extend(rank_blocks)
     b_parts.extend(rank_b)
 
@@ -328,7 +328,16 @@ def solve_kl(
     """
     status = ""
     reduced = None
-    for index, attempt in enumerate((tol, tol, 100.0 * tol, 1e4 * tol)):
+    # If both probability units and basis points stall, try percentage
+    # points at the original tolerance before loosening the stopping rule.
+    attempts = (
+        (tol, 1.0),
+        (tol, 1e4),
+        (tol, 100.0),
+        (100 * tol, 1e4),
+        (1e4 * tol, 1e4),
+    )
+    for index, (attempt, scale) in enumerate(attempts):
         Q, status, iterations = _solve_kl_once(
             reference,
             anchor,
@@ -338,7 +347,7 @@ def solve_kl(
             ties=ties,
             tol=attempt,
             verbose=verbose,
-            scale_order=index > 0,
+            order_scale=scale,
         )
         if status == "Solved":
             return Q, iterations, attempt

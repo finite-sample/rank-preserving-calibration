@@ -1,75 +1,71 @@
-# Which rankings survive a change in digit frequencies?
+# What does preserving order cost?
 
-A classifier trained on roughly equal numbers of each handwritten digit is deployed on 234 images. There are 50 each of digits 0, 1 and 2 and 12 each of the remaining digits. Every adjustment gets those totals. Only the evaluation sees which image belongs to which class.
+Suppose you know how often each class occurs in a batch. You want predictions that match those shares. Iterative proportional fitting (IPF) matches the shares but can reverse the order of two scores for a class. How much prediction error would you accept to keep that order?
 
-Compare IPF and soft KL once on the original scores and once after fitting the same temperature on separate validation data. Lower Brier and log loss (NLL) are better. Kept, tied and flipped count initially distinct pairs within each digit. Differences of at most one millionth count as ties in the output, even for the original scores. The percentage without reversals includes these ties. Check the kept count to see how many distinctions survive.
+## Compare the same cases to IPF
+
+Hard order raised prediction error in both Digits experiments on average. Wine showed a small average improvement. On Iris the median change was close to zero, but one large loss pulled the mean up.
+
+Each dot is **one batch**. Its position shows how much the mean Brier loss changes when we add an order constraint to IPF. We sum the squared errors across classes for each case, average over the batch, and multiply by 1,000. Left of zero means the constraint helped. Right means it hurt.
+
+The two soft settings charge a penalty for downward steps. Hard order forbids reversals but allows ties. Each row shows all 20 comparisons. The median is the middle change. The mean gives every batch equal weight and can shift substantially with one large loss. Hover to identify the draw. The slight vertical separation within a row follows the seed number. Gray dots round to zero at two decimal places. Use **Near zero** to inspect crowded points. It hides changes outside ±3 while keeping the summaries for all 20 draws.
+
+```{raw} html
+<div style="overflow-x:auto">
+<iframe title="Brier loss changes relative to IPF on 20 batches per experiment" src="../_static/digits.html" width="100%" height="670" style="min-width:580px;border:0"></iframe>
+</div>
+```
+
+The first group holds the Digits classifier fixed and changes which images enter the batch. The next three groups refit logistic regression for each split. These experiments answer different questions. They also share observations across draws, so the dots describe sensitivity to the split and sample. A win count here cannot tell us the probability of a win in a new population.
+
+## Why can a larger penalty reverse more pairs?
+
+Sort the cases by their original probability of a particular class. Add up the downward steps in the adjusted scores, then sum over classes. The penalty applies to this sum. A single step can reverse many pairs. For example, 0.20, 0.21, 0.18 and 0.19 have one drop of 0.03 but four reversed pairs.
+
+Each point below compares penalty 5 with penalty 1 on the same fixed-classifier Digits batch. Moving right means the total size of the drops fell. A point **above zero** means more pairs reversed. The comparisons cover every pair of images with distinct original scores within each digit. Adjusted differences within one millionth count as ties.
+
+```{raw} html
+<div style="overflow-x:auto">
+<iframe title="Decrease in total drops and change in reversal counts from penalty 1 to 5 on Digits" src="../_static/order.html" width="100%" height="370" style="min-width:420px;border:0" loading="lazy"></iframe>
+</div>
+```
+
+Increasing the penalty reduced the sum of drops in all 20 fixed Digits draws. Reversals nevertheless rose in 12 of those draws, and in all 20 refitted Digits splits. The table shows the median decrease in the sum of drops and the number of batches out of 20 with more reversals or more ties. The sum depends on the number of classes and rows, so compare changes within an experiment.
+
+```{csv-table}
+:file: summary.csv
+:header-rows: 1
+```
+
+## How one batch can give a different impression
+
+Hard order beat IPF in the original Digits example but lost on all 20 other draws from that pool. The original example used seed 0. It is excluded from the 20 draws above. The following table reruns that batch. The last two rows first adjust the confidence of the classifier using a temperature fitted on separate validation images. Compare those two rows to each other to isolate the effect of the penalty.
 
 ```{literalinclude} results.txt
 :language: text
 ```
 
-## Why can a larger penalty reverse more pairs?
+The two largest improvements came from images of the digit 8. Together they accounted for more than the entire mean gain. The last line holds the predictions fixed and scores the other 232 images. This is a check on how much two images influence the average. We selected them after scoring and kept them in the full comparison.
 
-For each digit, sort the images by their original scores. The penalty charges for each downward step between neighbors after adjustment. One small step can reverse many pairs. For example, a sequence of four adjusted scores of 0.20, 0.21, 0.18 and 0.19 has one drop of 0.03 but four reversed pairs.
+## How the batches were made
 
-Each column below shows one fit on the same 234 images. The first panel measures the sum of those drops across digits. The second counts reversed pairs among the initially distinct comparisons counted above. The third measures prediction error. Lower is better in each panel. The settings are equally spaced for reading. Zero gives IPF. The last column enforces a hard order and allows ties. Hover to see how many pairs remain distinct.
+All three datasets ship with scikit-learn. Seeds 1 through 20 determine the draws. Each adjustment sees predictions and exact class shares. Individual outcomes determine the batch composition and are used for scoring.
 
-The penalty directly controls only the first quantity. The reversal count can rise as individual drops shrink. These are descriptive results for one batch. The two largest gains above were selected after scoring to show how sensitive the average is to individual images. The diagnostic holds predictions fixed. Removing those images would change the population and its class shares.
+* **Fixed Digits.** A gradient-boosted tree classifier trains on three quarters of the training half. We reserve the other quarter for validation. Each draw samples the same held-out pool without replacement within a batch.
+* **Refitted Digits, Iris and Wine.** Each seed determines a new stratified half split. We fit the standardization and logistic regression on the training half only. We draw the batch without replacement from the remaining half.
+* **Class totals.** Each Digits batch has 50 examples each of digits 0, 1 and 2 and 12 each of digits 3 through 9, for 234 images. Each Iris or Wine batch has 20, 5 and 5 cases in dataset class order. These are designed changes in class frequency. They do not represent natural prevalence.
 
-```{raw} html
-<iframe title="Adjacent drops, reversed pairs and Brier loss by penalty setting" src="../_static/digits.html" width="100%" height="710" style="border:0" loading="lazy"></iframe>
+## Reproduce the comparisons
+
+{download}`Download all paired results <../../examples/label_shift_runs.csv>` ·
+{download}`Run the experiments <../../examples/repeat_label_shift.py>` ·
+{download}`Draw the figures <../../examples/plot_label_shift.py>`
+
+From the repository root, regenerate the table and then open both charts.
+
+```bash
+uv run --frozen --group docs python docs/examples/repeat_label_shift.py
+uv run --frozen --group docs python docs/examples/plot_label_shift.py
 ```
 
-## Does the gain repeat?
-
-The hard fit won on the illustrated batch, but lost to IPF on **all 20 additional batches** in a sensitivity check. Its mean Brier loss was 8.13 per thousand higher than IPF's, with a median difference of 6.38. Increasing the penalty from 1 to 5 reduced the sum of drops on every additional batch and increased the reversal count on 12.
-
-The check keeps the trained classifier and digit counts fixed and draws new images with seeds 1 through 20. Seed 0 produced the original chart. The batches overlap. This comparison describes sensitivity to which images appear in the example. It gives no estimate of how often a method wins in a new population.
-
-To repeat the check, run this optional block after the example below. The adjustment sees the class totals and predictions. The labels determine which images enter each batch and how the predictions score.
-
-```python
-with threadpool_limits(limits=1):
-    pool_scores = model.predict_proba(X_pool)
-
-differences = []
-for seed in range(1, 21):
-    draw = np.random.default_rng(seed)
-    rows = np.concatenate(
-        [
-            draw.choice(np.flatnonzero(y_pool == digit), count, replace=False)
-            for digit, count in enumerate(counts)
-        ]
-    )
-    batch = pool_scores[rows]
-    fits = [
-        rpc.calibrate(batch, target_shares, rank_penalty=penalty)
-        for penalty in (0, 1, 5, None)
-    ]
-    if not all(fit.converged for fit in fits):
-        raise RuntimeError(f"Uncertified fit at seed {seed}")
-    ipf_fit, one, five, hard = fits
-    actual = np.eye(len(counts))[y_pool[rows]]
-    losses = [((fit.probs - actual) ** 2).sum(1).mean() for fit in (ipf_fit, hard)]
-    differences.append(
-        [
-            1000 * (losses[1] - losses[0]),
-            five.l1_rank_violation - one.l1_rank_violation,
-            five.pairs.reversed - one.pairs.reversed,
-        ]
-    )
-
-cost, drops, flips = np.array(differences).T
-print((cost > 0).sum(), cost.mean(), np.median(cost))
-print((drops < 0).sum(), (flips > 0).sum())
-```
-
-## Reproduce the comparison
-
-Run `uv run --group docs python docs/examples/plot_label_shift.py` from the project root. The chart opens in your browser.
-
-{download}`Download the Python example <../../examples/plot_label_shift.py>`
-
-```{literalinclude} ../../examples/plot_label_shift.py
-:language: python
-```
+The documentation build checks the stored comparison table and runs the seed 0 example. The first command above repeats every fit. In the CSV, positive `cost_per_1000` means higher Brier loss than IPF. The pair counts are unweighted and exclude exact ties in the input.

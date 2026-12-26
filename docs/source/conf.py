@@ -3,8 +3,8 @@
 # For the full list of built-in configuration values, see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import importlib
 import io
-import runpy
 import sys
 import tomllib  # Python 3.11+
 from contextlib import redirect_stdout
@@ -14,6 +14,7 @@ from pathlib import Path
 docs_dir = Path(__file__).parent
 project_root = docs_dir.parent.parent
 sys.path.insert(0, str(project_root))
+sys.path.insert(0, str(docs_dir.parent / "examples"))
 
 # Read metadata from pyproject.toml
 pyproject_path = project_root / "pyproject.toml"
@@ -117,19 +118,24 @@ copybutton_remove_prompts = True
 
 def build_example(app):
     """Execute the downloadable example and keep its results beside the chart."""
-    path = docs_dir.parent / "examples" / "plot_label_shift.py"
+    example = importlib.import_module("plot_label_shift")
+    runs = example.load_results(example.TABLE)
     with redirect_stdout(io.StringIO()) as output:
-        example = runpy.run_path(str(path))
-    (docs_dir / "examples" / "results.txt").write_text(output.getvalue())
+        charts = example.build(runs)
+    destination = docs_dir / "examples"
+    (destination / "results.txt").write_text(output.getvalue())
+    with (destination / "summary.csv").open("w", newline="") as stream:
+        example.summarize(runs, stream)
     if app.builder.format == "html":
         static = Path(app.outdir) / "_static"
         static.mkdir(parents=True, exist_ok=True)
-        example["fig"].write_html(
-            static / "digits.html",
-            include_plotlyjs=True,
-            div_id="digits",
-            config={"displayModeBar": False, "responsive": True},
-        )
+        for chart, name in zip(charts, ("digits", "order"), strict=True):
+            chart.write_html(
+                static / f"{name}.html",
+                include_plotlyjs="directory",
+                div_id=name,
+                config={"displayModeBar": False, "responsive": True},
+            )
 
 
 def setup(app):

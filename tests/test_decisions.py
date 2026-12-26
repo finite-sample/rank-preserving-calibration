@@ -180,15 +180,50 @@ def test_soft_fit_retries_reduced_accuracy_before_accepting(monkeypatch, retry_s
     calls = []
     reduced = p + np.array([[-1e-8, 1e-8], [1e-8, -1e-8]])
 
-    def solve(*args, scale_order, **kwargs):
-        calls.append(scale_order)
-        if scale_order:
+    def solve(*args, order_scale, **kwargs):
+        calls.append(order_scale)
+        if order_scale != 1.0:
             return p, retry_status, 10
         return reduced, "AlmostSolved", 5
 
     monkeypatch.setattr(_conic, "_solve_kl_once", solve)
     # The input itself matches the margins with zero KL and zero penalty.
     fit = rpc.calibrate(p, [0.5, 0.5], rank_penalty=1000)
-    assert calls == [False, True]
+    assert calls == [1.0, 1e4]
     expected = p if retry_status == "Solved" else reduced
     np.testing.assert_array_equal(fit.probs, expected)
+
+
+def test_hard_fit_on_refitted_digits():
+    # Split 11 of the repeated example stalled in both probability units
+    # and basis points. A constant table witnesses feasibility.
+    from sklearn.datasets import load_digits
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import train_test_split
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    from threadpoolctl import threadpool_limits
+
+    X, y = load_digits(return_X_y=True)
+    train, pool = train_test_split(
+        np.arange(len(y)), test_size=0.5, stratify=y, random_state=11
+    )
+    rng = np.random.default_rng(11)
+    counts = np.array([50] * 3 + [12] * 7)
+    rows = np.concatenate(
+        [
+            rng.choice(np.flatnonzero(y[pool] == j), n, replace=False)
+            for j, n in enumerate(counts)
+        ]
+    )
+    with threadpool_limits(limits=1):
+        model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))
+        model.fit(X[train], y[train])
+        p = model.predict_proba(X[pool])[rows]
+    target = counts / counts.sum()
+    result = rpc.calibrate(p, target)
+    q = result.probs
+    np.testing.assert_allclose(q.mean(0), target, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(q.sum(1), 1, atol=1e-6, rtol=0)
+    i, k = np.triu_indices(len(rows), 1)
+    assert np.max((q[k] - q[i]) * np.sign(p[i] - p[k])) <= 1e-6

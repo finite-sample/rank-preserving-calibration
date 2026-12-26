@@ -26,3 +26,6 @@ ms/rank-preserving-multiclass.fls
 .coverage
 docs/source/examples/results.txt
 docs/source/sg_execution_times.rst
+docs/source/examples/summary.csv
+docs/examples/*.csv.tmp
+docs/examples/__pycache__/

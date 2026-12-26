@@ -1,6 +1,6 @@
 # Worked examples
 
-Each example runs when the documentation builds. You can download the source and reproduce the calculations locally.
+The figures show all repeated comparisons. Download the fitted results and scripts to reproduce them locally.
 
 ```{toctree}
 :maxdepth: 1
