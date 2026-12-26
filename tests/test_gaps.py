@@ -77,3 +77,16 @@ def test_adjusted_baseline_can_be_truth():
     assert low < 0 < high
     with pytest.raises(CalibrationError, match="shapes"):
         rpc.brier_gain_bounds(p, q[:1], p.mean(0))
+
+
+def test_affine_gap_result_at_unit_boundary_can_be_scored():
+    a = np.array([0.7, 0.07, 0.93])
+    p = np.column_stack((a, 1 - a))
+    target = [0.68, 0.32]
+    fit = preserve_gaps(p, target)
+    assert fit.probs.max() <= 1
+    np.testing.assert_allclose(fit.probs.mean(0), target, atol=1e-12, rtol=0)
+    ev = rpc.evaluate(fit.probs, p, target, y=[0, 1, 0])
+    assert np.isfinite(ev.kl_divergence)
+    assert ev.nll is not None
+    assert ev.nll >= 0

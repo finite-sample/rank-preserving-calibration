@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Temperature scaling keeps zeros and no longer floors tiny probabilities. Fitting raises `CalibrationError` when an observed class has zero probability.
 - Evaluation rejects label scoring on malformed rows. Without labels it still reports feasibility and rank diagnostics and returns NaN for undefined KL. Diagnosis requires a nonnegative integer for `top_k`.
 - Document the difference between per-row penalties and reported drops when anchor scores tie.
-- KL fits retry reduced-accuracy solutions with rescaled order constraints. If both probability units and basis points stall, the solver tries intermediate powers of ten before relaxing its stopping tolerance. Both conic solvers restrict numerical output to the unit interval before checking margins and order.
+- KL fits retry reduced-accuracy solutions with rescaled order constraints. If both probability units and basis points stall, the solver tries intermediate powers of ten before relaxing its stopping tolerance. Both conic solvers and the closed-form gap adjustment restrict numerical output to the unit interval before checking margins and order.
 - Hard fits must meet the same one-in-a-million margin and order tolerances even when the solver retries. Earlier versions could accept larger reversals.
 - The worked example shows all 20 paired runs per experiment on Digits, Iris and Wine. It separates the size and count of reversals, includes a downloadable table and runs interactive plots without Pillow.
 - IPF retries difficult tables by solving for log multipliers and reports failure when it cannot match the margins. Invalid input probability rows raise `CalibrationError`.

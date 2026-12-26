@@ -96,7 +96,10 @@ def preserve_gaps(
     binding = cost > target
     retention = float(np.min(target[binding] / cost[binding], initial=1.0))
     if reference is None:
-        Q = retention * offsets + np.maximum(target - retention * cost, 0)
+        # A binding gap can put the largest entry one rounding step above one.
+        Q = np.minimum(
+            retention * offsets + np.maximum(target - retention * cost, 0), 1
+        )
     else:
         R = validate_probs(reference, name="reference")
         if R.shape != P.shape or not np.allclose(R.sum(1), 1, rtol=0, atol=1e-9):
