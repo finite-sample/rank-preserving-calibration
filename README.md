@@ -75,6 +75,27 @@ Pass finite, nonnegative probabilities with each row summing to one. Keep the cl
 
 Check `converged` and `max_marginal_error` before using a fit. Share errors are fractions. Multiply by total weight to obtain count errors. A zero assigned to an observed class gives infinite log loss. For predictions rounded for publication, use `evaluate` again on the values users will see.
 
+### Working with rounded scores
+
+`preserve_gaps` checks that input rows sum to one within `1e-12` and reference rows within `1e-9`. Ordinary `float32` scores can miss those tolerances. Prefer the original full-precision probabilities. Converting rounded scores to `float64` alone cannot recover lost precision.
+
+If the discrepancy is rounding error, you can divide each row by its sum. This changes the gaps and can split ties or reverse close comparisons. Check the order in each column before accepting the normalized table as the new input.
+
+```python
+import numpy as np
+from scipy.stats import rankdata
+
+rounded = np.array([[0.5, 0.3, 0.2], [0.3, 0.2, 0.5]], dtype=np.float32)
+raw = rounded.astype(np.float64)
+clean = raw / raw.sum(axis=1, keepdims=True)
+if not np.array_equal(rankdata(raw, axis=0), rankdata(clean, axis=0)):
+    raise ValueError("Normalization changed a ranking or tie")
+fit = rpc.preserve_gaps(clean, target)
+print(round(fit.retention, 3))  # 0.5
+```
+
+If a strict difference is too small to represent after adjustment, `preserve_gaps` raises `CalibrationError`. Use `calibrate` only if ties are acceptable. For large tables, try the default affine adjustment first. Supplying a reference requires a constrained optimization that can take much longer.
+
 ## Quick Start
 
 Run the examples in order. Pass target class shares that sum to `1.0`. If you have counts, use `counts / counts.sum()`.
