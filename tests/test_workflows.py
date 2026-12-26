@@ -313,5 +313,6 @@ def test_converged_near_deterministic_fit_can_be_scored():
     fit = calibrate(p, target)
     assert fit.converged
     scores = evaluate(fit.probs, p, target, y=y)
-    assert scores.nll is not None and scores.nll >= 0
+    assert scores.nll is not None
+    assert scores.nll >= 0
     assert scores.kl_divergence == pytest.approx(fit.kl_divergence)
