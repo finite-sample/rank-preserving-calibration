@@ -151,3 +151,21 @@ def test_incompatible_joint_support():
         rpc.diagnose(p, [0.2, 0.8])
     with pytest.raises(CalibrationError, match="IPF"):
         rpc.calibrate(p, [0.2, 0.8], rank_penalty=0)
+
+
+@pytest.mark.parametrize("error", ["order", "margin"])
+def test_solver_retry_cannot_relax_public_guarantee(monkeypatch, error):
+    from rank_preserving_calibration import api
+
+    p = np.array([[0.6, 0.4], [0.4, 0.6]])
+    # The first fit matches both margins but reverses both comparisons.
+    q = np.array([[0.49999, 0.50001], [0.50001, 0.49999]])
+    if error == "margin":
+        q = p + np.array([0.00002, -0.00002])
+
+    def relaxed_fit(*args, **kwargs):
+        return q, 1, 1e-5
+
+    monkeypatch.setattr(api, "solve_kl", relaxed_fit)
+    with pytest.raises(CalibrationError, match="could not certify"):
+        rpc.calibrate(p, [0.5, 0.5])

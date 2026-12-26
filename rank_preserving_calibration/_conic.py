@@ -201,6 +201,7 @@ def _solve_kl_once(
     ties: str,
     tol: float,
     verbose: bool,
+    scale_order: bool = False,
 ) -> tuple[np.ndarray, str, int]:
     """Solve the weighted KL exponential-cone program at one tolerance."""
     N, J = reference.shape
@@ -242,6 +243,11 @@ def _solve_kl_once(
         b_parts.append(np.zeros(2 * z))
     n_zero = N + J + 2 * z
 
+    if scale_order:
+        # Near-deterministic scores put many active order constraints close
+        # to zero. Express their residuals in basis points on retry. Every
+        # right-hand side here is zero, so the feasible set is unchanged.
+        rank_blocks = [1e4 * block for block in rank_blocks]
     blocks.extend(rank_blocks)
     b_parts.extend(rank_b)
 
@@ -321,7 +327,10 @@ def solve_kl(
         CalibrationError: If Clarabel fails to converge down to ``1e4 * tol``.
     """
     status = ""
-    for attempt in (tol, 100.0 * tol, 1e4 * tol):
+    attempts = [tol, 100.0 * tol, 1e4 * tol]
+    if lam is None:
+        attempts.insert(0, tol)
+    for index, attempt in enumerate(attempts):
         Q, status, iterations = _solve_kl_once(
             reference,
             anchor,
@@ -331,6 +340,7 @@ def solve_kl(
             ties=ties,
             tol=attempt,
             verbose=verbose,
+            scale_order=lam is None and index > 0,
         )
         if status in ("Solved", "AlmostSolved"):
             return Q, iterations, attempt

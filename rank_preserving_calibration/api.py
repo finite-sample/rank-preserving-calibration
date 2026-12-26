@@ -200,7 +200,8 @@ def calibrate(
             each other; ``"stable"`` imposes row-index order among ties.
         loss: ``"kl"`` (default, multiplicative exponential-cone solve) or
             ``"euclidean"`` (exact sparse quadratic program).
-        tol: Solver convergence tolerance.
+        tol: Solver stopping tolerance. A hard fit must still meet the
+            fixed 1e-6 margin and order checks.
         verbose: If True, print solver progress.
 
     Returns:
@@ -233,9 +234,6 @@ def calibrate(
         if np.isinf(rank_penalty):
             rank_penalty = None
 
-    feas_tol = max(_FEASIBILITY_TOL, 100.0 * tol)
-    rank_tol = max(1e-6, 100.0 * tol)
-
     if loss == "euclidean":
         Q, iterations = solve_qp(
             R,
@@ -255,11 +253,11 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=feas_tol,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
 
         if rank_penalty is None and (
-            not result.converged or result.max_rank_violation > rank_tol
+            not result.converged or result.max_rank_violation > _FEASIBILITY_TOL
         ):
             raise CalibrationError("Cannot certify weak order for Euclidean fit")
         return result
@@ -279,11 +277,11 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=feas_tol,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
 
     if rank_penalty is not None:
-        Q, iterations, achieved = solve_kl(
+        Q, iterations, _ = solve_kl(
             R,
             A,
             t_shares,
@@ -301,12 +299,12 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=max(feas_tol, 10.0 * achieved),
+            feasibility_tol=_FEASIBILITY_TOL,
         )
 
     # Strict rank-preserving KL calibration.
     if ties == "weak":
-        Q, iterations, achieved = solve_kl(
+        Q, iterations, _ = solve_kl(
             R,
             A,
             t_shares,
@@ -316,8 +314,6 @@ def calibrate(
             tol=tol,
             verbose=verbose,
         )
-        eff_feas = max(feas_tol, 10.0 * achieved)
-        eff_rank = max(rank_tol, 10.0 * achieved)
         res = _package_calibration_result(
             Q,
             R,
@@ -326,14 +322,14 @@ def calibrate(
             row_weights=w,
             ties="weak",
             iterations=iterations,
-            feasibility_tol=eff_feas,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
-        if res.converged and res.max_rank_violation <= eff_rank:
+        if res.converged and res.max_rank_violation <= _FEASIBILITY_TOL:
             return res
 
     # Fallback / stable-tie exact-penalty path.
     for lam_exact in (1e3, 1e4, 1e5):
-        Q, iterations, achieved = solve_kl(
+        Q, iterations, _ = solve_kl(
             R,
             A,
             t_shares,
@@ -343,8 +339,6 @@ def calibrate(
             tol=tol,
             verbose=verbose,
         )
-        eff_feas = max(feas_tol, 10.0 * achieved)
-        eff_rank = max(rank_tol, 10.0 * achieved)
         res = _package_calibration_result(
             Q,
             R,
@@ -353,9 +347,9 @@ def calibrate(
             row_weights=w,
             ties=ties,
             iterations=iterations,
-            feasibility_tol=eff_feas,
+            feasibility_tol=_FEASIBILITY_TOL,
         )
-        if res.converged and res.max_rank_violation <= eff_rank:
+        if res.converged and res.max_rank_violation <= _FEASIBILITY_TOL:
             return res
 
     raise CalibrationError(
@@ -395,7 +389,8 @@ def pareto(
         anchor: Optional ranking anchor matrix ``A``.
         ties: ``"weak"`` (default) or ``"stable"``.
         loss: ``"kl"`` (default) or ``"euclidean"``.
-        tol: Solver convergence tolerance.
+        tol: Solver stopping tolerance. A hard fit must still meet the
+            fixed 1e-6 margin and order checks.
         verbose: If True, print solver progress.
 
     Returns:

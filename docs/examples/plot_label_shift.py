@@ -2,10 +2,10 @@
 Diagnosing and Controlling Rank Reversals Under Label Shift
 ===========================================================
 
-A multiclass classifier trained where every digit is equally common is deployed
-where digits 0, 1, and 2 are four times as common as digits 3 through 9, and
+A multiclass classifier trained where digits are about equally common is deployed
+where digits 0, 1, and 2 are about four times as common as digits 3 through 9, and
 the target shares are known. Standard Iterative Proportional Fitting (IPF)
-matches the target shares exactly but reverses hundreds of within-class
+matches the target shares exactly but can reverse within-class
 rankings. Weak-order KL calibration trades off KL divergence against rank
 preservation continuously across ``rank_penalty``.
 """
@@ -54,8 +54,8 @@ target_shares = counts / counts.sum()
 # -----------------------------------------------------------
 diag = rpc.diagnose(probs_test, target_shares, top_k=3)
 print(
-    f"L1 shift={diag.l1_shift:.3f}, IPF kept {diag.rank_preservation_pct:.1f}% "
-    f"of pairs ({diag.n_reversed_pairs} reversed, "
+    f"L1 shift={diag.l1_shift:.3f}, IPF left {diag.rank_preservation_pct:.1f}% "
+    f"of pairs unreversed ({diag.n_reversed_pairs} reversed, "
     f"max gap={diag.max_rank_violation:.3f})"
 )
 
@@ -88,6 +88,8 @@ print(
 )
 for name, Q in methods.items():
     ev = rpc.evaluate(Q, probs_test, target_shares, y=y_test)
+    if name == "KL strict" and ev.pairs.reversed:
+        raise RuntimeError("Hard order left reversed pairs")
     if name != "Original" and max(ev.max_row_error, ev.max_marginal_error) > 1e-6:
         raise RuntimeError(f"{name} missed the probability margins")
     print(

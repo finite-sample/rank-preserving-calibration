@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   links:
-    uses: gojiplus/.github/.github/workflows/reusable-link-check.yml@v1
+    uses: gojiplus/.github/.github/workflows/reusable-link-check.yml@6103353e1588f5f538b949d1c4face2a3dac557b # v1.0.0
     with:
       paths: |
         README.md
