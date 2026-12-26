@@ -99,67 +99,97 @@ for name, Q in methods.items():
     )
 
 # %%
-# Step 3: Plot the lambda-Pareto frontier
-# ---------------------------------------
-frontier = rpc.pareto(
-    probs_test,
-    target_shares,
-    lambdas=[0.0, 0.25, 0.5, 1.0, 2.0, 5.0, float("inf")],
-)
-briers = [
-    rpc.evaluate(Q, probs_test, target_shares, y=y_test).brier for Q in frontier.probs
-]
+# How does the penalty change the size and count of reversals?
+settings = [0, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, float("inf")]
+frontier = rpc.pareto(probs_test, target_shares, lambdas=settings)
+labels = [f"{value:g}" if np.isfinite(value) else "Hard" for value in frontier.lambdas]
+reports = [rpc.evaluate(q, probs_test, target_shares, y=y_test) for q in frontier.probs]
 
+# Check the chart against all pairs directly. Each digit has distinct scores
+# in this example, so adjacent drops also have a simple independent check.
+i, k = np.triu_indices(len(y_test), 1)
+direction = np.sign(probs_test[i] - probs_test[k])
+truth = np.eye(len(target_shares))[y_test]
+losses = []
+for q, report, penalty in zip(
+    frontier.probs, reports, frontier.l1_rank_violations, strict=True
+):
+    loss = ((q - truth) ** 2).sum(axis=1)
+    losses.append(loss)
+    reversed_pairs = ((q[k] - q[i]) * direction > 1e-6).sum()
+    if reversed_pairs != report.pairs.reversed or not np.isclose(
+        loss.mean(), report.brier
+    ):
+        raise RuntimeError("Pair count or Brier loss disagrees with direct calculation")
+    if np.all(direction):
+        ordered = np.take_along_axis(q, probs_test.argsort(axis=0), axis=0)
+        drops = np.maximum(-np.diff(ordered, axis=0), 0).sum()
+        if not np.isclose(drops, penalty):
+            raise RuntimeError("Order penalty disagrees with the sorted probabilities")
+
+gain = 1000 * (losses[0] - losses[-1])
+largest = gain.argsort()[-2:][::-1]
+print(f"\n{reports[0].pairs.total:,} initially distinct comparisons")
+print("Hard fit versus IPF, Brier gain per 1,000")
+print(f"Mean gain {gain.mean():.3f} across {len(gain)} images")
+print("Two largest contributions to that mean")
+for row in largest:
+    print(
+        f"  Image {row}, digit {y_test[row]}, contribution {gain[row] / len(gain):.3f}"
+    )
+print(f"Mean gain on the other images {np.delete(gain, largest).mean():.3f}")
+
+panels = [
+    ("Sum of adjacent drops", frontier.l1_rank_violations, ".4f"),
+    ("Reversed pairs", [r.pairs.reversed for r in reports], ",d"),
+    ("Brier loss per 1,000 images", [1000 * r.brier for r in reports], ".3f"),
+]
 fig = make_subplots(
-    rows=2,
+    rows=len(panels),
     cols=1,
-    vertical_spacing=0.24,
-    subplot_titles=("Prediction error and order", "Average probability by digit"),
+    vertical_spacing=0.15,
+    subplot_titles=[name for name, _, _ in panels],
 )
-fig.add_trace(
-    go.Scatter(
-        x=frontier.rank_preservation_pcts,
-        y=briers,
-        mode="lines+markers",
-        text=[f"Penalty {value:g}" for value in frontier.lambdas],
-        hovertemplate="%{text}<br>%{x:.3f}% without reversal"
-        "<br>Brier %{y:.4f}<extra></extra>",
-        marker={"color": "#006d77", "size": 9},
-        showlegend=False,
-    ),
-    row=1,
-    col=1,
-)
-fig.update_xaxes(title_text="Pairs without reversal (%)", row=1, col=1)
-fig.update_yaxes(title_text="Brier loss", row=1, col=1)
-digits = list(range(10))
-for name, color in [("Original", "#a5b6c8"), ("Temp + KL soft", "#006d77")]:
+for row, (name, values, fmt) in enumerate(panels, start=1):
     fig.add_trace(
-        go.Bar(x=digits, y=methods[name].mean(axis=0), name=name, marker_color=color),
-        row=2,
+        go.Scatter(
+            x=labels,
+            y=values,
+            mode="markers",
+            cliponaxis=False,
+            marker={
+                "size": 10,
+                "color": ["#006d77"] * (len(labels) - 1) + ["#a13b1c"],
+            },
+            customdata=[[r.pairs.kept, r.pairs.tied] for r in reports],
+            hovertemplate=(
+                "Setting %{x}<br>" + name + " %{y:" + fmt + "}"
+                "<br>Kept %{customdata[0]:,d}<br>Tied %{customdata[1]:,d}"
+                "<extra></extra>"
+            ),
+            showlegend=False,
+        ),
+        row=row,
         col=1,
     )
-fig.add_trace(
-    go.Scatter(
-        x=digits,
-        y=target_shares,
-        name="Target share",
-        mode="markers",
-        marker={
-            "symbol": "line-ew",
-            "size": 12,
-            "line": {"width": 3, "color": "#a13b1c"},
-        },
-    ),
-    row=2,
-    col=1,
-)
-fig.update_xaxes(title_text="Digit", dtick=1, row=2, col=1)
-fig.update_yaxes(title_text="Share", tickformat=".0%", row=2, col=1)
+    fig.update_xaxes(
+        type="category",
+        tickmode="array",
+        tickvals=labels,
+        showgrid=False,
+        row=row,
+        col=1,
+    )
+    fig.update_yaxes(
+        rangemode="tozero" if row < 3 else "normal",
+        zeroline=False,
+        row=row,
+        col=1,
+    )
+fig.update_xaxes(title_text="Penalty setting", row=3, col=1)
 fig.update_layout(
     template="plotly_white",
-    legend={"orientation": "h", "y": -0.15},
-    margin={"l": 55, "r": 25, "t": 42, "b": 100},
+    margin={"l": 48, "r": 22, "t": 38, "b": 60},
     height=680,
 )
 if __name__ == "__main__":

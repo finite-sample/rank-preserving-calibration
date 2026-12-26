@@ -327,10 +327,8 @@ def solve_kl(
         CalibrationError: If Clarabel fails to converge down to ``1e4 * tol``.
     """
     status = ""
-    attempts = [tol, 100.0 * tol, 1e4 * tol]
-    if lam is None:
-        attempts.insert(0, tol)
-    for index, attempt in enumerate(attempts):
+    reduced = None
+    for index, attempt in enumerate((tol, tol, 100.0 * tol, 1e4 * tol)):
         Q, status, iterations = _solve_kl_once(
             reference,
             anchor,
@@ -340,9 +338,17 @@ def solve_kl(
             ties=ties,
             tol=attempt,
             verbose=verbose,
-            scale_order=lam is None and index > 0,
+            scale_order=index > 0,
         )
-        if status in ("Solved", "AlmostSolved"):
+        if status == "Solved":
+            return Q, iterations, attempt
+        # A small constraint residual can dominate the objective at large
+        # penalties. Retry in basis points before accepting reduced accuracy.
+        if index == 0 and status == "AlmostSolved":
+            reduced = Q, iterations, attempt
+        elif reduced is not None:
+            return reduced
+        elif status == "AlmostSolved":
             return Q, iterations, attempt
     raise CalibrationError(
         f"KL solver returned status {status!r} down to tolerance {1e4 * tol:.0e}. "

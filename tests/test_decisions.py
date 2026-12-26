@@ -169,3 +169,26 @@ def test_solver_retry_cannot_relax_public_guarantee(monkeypatch, error):
     monkeypatch.setattr(api, "solve_kl", relaxed_fit)
     with pytest.raises(CalibrationError, match="could not certify"):
         rpc.calibrate(p, [0.5, 0.5])
+
+
+@pytest.mark.parametrize("retry_status", ["Solved", "InsufficientProgress"])
+def test_soft_fit_retries_reduced_accuracy_before_accepting(monkeypatch, retry_status):
+    from rank_preserving_calibration import _conic
+
+    p = np.array([[0.6, 0.4], [0.4, 0.6]])
+
+    calls = []
+    reduced = p + np.array([[-1e-8, 1e-8], [1e-8, -1e-8]])
+
+    def solve(*args, scale_order, **kwargs):
+        calls.append(scale_order)
+        if scale_order:
+            return p, retry_status, 10
+        return reduced, "AlmostSolved", 5
+
+    monkeypatch.setattr(_conic, "_solve_kl_once", solve)
+    # The input itself matches the margins with zero KL and zero penalty.
+    fit = rpc.calibrate(p, [0.5, 0.5], rank_penalty=1000)
+    assert calls == [False, True]
+    expected = p if retry_status == "Solved" else reduced
+    np.testing.assert_array_equal(fit.probs, expected)

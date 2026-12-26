@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- KL fits retry reduced-accuracy solutions with rescaled order constraints. The Digits chart separates the size and count of reversals across penalty settings.
 - Hard fits must meet the same one-in-a-million margin and order tolerances even when the solver retries. Earlier versions could accept larger reversals.
 - The Digits example now compares both temperature-adjusted methods, reports newly tied pairs and runs interactive plots without Pillow.
 - IPF retries difficult tables by solving for log multipliers and reports failure when it cannot match the margins. Invalid input probability rows raise `CalibrationError`.
