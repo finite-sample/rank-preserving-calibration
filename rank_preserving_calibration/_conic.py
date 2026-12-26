@@ -292,7 +292,7 @@ def _solve_kl_once(
         _clarabel_settings(tol, verbose),
     )
     sol = solver.solve()
-    Q = np.maximum(np.asarray(sol.x[:n], dtype=float), 0.0).reshape(N, J)
+    Q = np.clip(np.asarray(sol.x[:n], dtype=float), 0.0, 1.0).reshape(N, J)
     Q[reference == 0] = 0
     return Q, str(sol.status), int(getattr(sol, "iterations", 0) or 0)
 
@@ -328,12 +328,14 @@ def solve_kl(
     """
     status = ""
     reduced = None
-    # If both probability units and basis points stall, try percentage
-    # points at the original tolerance before loosening the stopping rule.
+    # If both endpoints stall, bisect the log scale. Small changes in
+    # the input can change where the interior-point solver stalls.
     attempts = (
         (tol, 1.0),
         (tol, 1e4),
-        (tol, 100.0),
+        (tol, 1e2),
+        (tol, 1e3),
+        (tol, 1e1),
         (100 * tol, 1e4),
         (1e4 * tol, 1e4),
     )
@@ -480,7 +482,7 @@ def solve_qp(
         sol = solver.solve()
         status = str(sol.status)
         if status in ("Solved", "AlmostSolved"):
-            Q = np.maximum(np.asarray(sol.x[:n], dtype=float), 0.0).reshape(N, J)
+            Q = np.clip(np.asarray(sol.x[:n], dtype=float), 0.0, 1.0).reshape(N, J)
             if minimax:
                 # Reprice rows at the returned Q. The resulting feasible
                 # transport dual bounds the cost independently of solver status.

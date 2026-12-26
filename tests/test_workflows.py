@@ -300,3 +300,18 @@ def test_weak_ties_charge_each_crossing_but_report_one_drop_per_boundary():
     # By symmetry x = Q[0,0] minimizes 4(x - .9)^2 + .2 * 4 * (2x - 1)_+.
     assert fit.probs[0, 0] == pytest.approx(0.7, abs=1e-6)
     assert fit.l1_rank_violation == pytest.approx(2 * (0.7 - 0.3), abs=1e-6)
+
+
+def test_converged_near_deterministic_fit_can_be_scored():
+    rng = np.random.default_rng(4)
+    n = int(rng.integers(4, 30))
+    scores = rng.normal(size=(n, 3)) * rng.choice([1, 5, 20, 60])
+    exp = np.exp(scores - scores.max(axis=1, keepdims=True))
+    p = exp / exp.sum(axis=1, keepdims=True)
+    y = p.argmax(axis=1)
+    target = 0.9 * np.bincount(y, minlength=3) / n + 0.1 / 3
+    fit = calibrate(p, target)
+    assert fit.converged
+    scores = evaluate(fit.probs, p, target, y=y)
+    assert scores.nll is not None and scores.nll >= 0
+    assert scores.kl_divergence == pytest.approx(fit.kl_divergence)
