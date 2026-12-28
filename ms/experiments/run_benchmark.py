@@ -49,14 +49,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from types import SimpleNamespace  # noqa: E402
+
 from scipy.optimize import isotonic_regression  # noqa: E402
 
 from rank_preserving_calibration import (  # noqa: E402
     CalibrationError,
     calibrate,
 )
+from rank_preserving_calibration._metrics import kl_div  # noqa: E402
 from rank_preserving_calibration._metrics import (  # noqa: E402
-    kl_div,
     weak_rank_violation as _compute_weak_rank_violation,
 )
 
@@ -92,9 +93,7 @@ def calibrate_ipf(P, T, max_iters=5000, tol=1e-10):
 
 
 def calibrate_kl(P, T, R=None, A=None, tol=1e-8, ties="weak"):
-    return _wrap(
-        calibrate(P, T / T.sum(), reference=R, anchor=A, ties=ties, tol=tol)
-    )
+    return _wrap(calibrate(P, T / T.sum(), reference=R, anchor=A, ties=ties, tol=tol))
 
 
 def calibrate_kl_soft(P, T, lam=1.0, R=None, A=None, tol=1e-8, ties="weak"):
@@ -148,6 +147,7 @@ def calibrate_dykstra(P, T, max_iters=1500, tol=1e-6):
             converged = True
             break
     return SimpleNamespace(Q=Q, converged=converged)
+
 
 warnings.filterwarnings("ignore")
 
@@ -480,7 +480,6 @@ def load_real_datasets() -> dict[str, dict]:
 
     # 3. adult_census (J=4, US Census CPS marital status; natural Male -> Female shift!)
     df = fetch_openml(data_id=1590, as_frame=True, parser="auto").frame.dropna()
-    rng_a = np.random.default_rng(42)
     df = df.sample(n=6000, random_state=42).reset_index(drop=True)
     marital_map = {
         "Married-civ-spouse": 0,
@@ -573,6 +572,9 @@ def load_real_datasets() -> dict[str, dict]:
     pc1 = np.linalg.svd(StandardScaler().fit_transform(X_d), full_matrices=False)[0][
         :, 0
     ]
+    # Fix the arbitrary SVD sign to match the archived split (seeds 4 and 7 skipped).
+    if pc1[0] < 0:
+        pc1 = -pc1
     datasets["digits"] = {
         "X": X_d,
         "y": y_d,
