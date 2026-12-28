@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 mpl.use("Agg")
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # noqa: E402
 
 OUT_DIR = Path(__file__).resolve().parent / "output"
 GEN_DIR = Path(__file__).resolve().parents[1] / "generated"
@@ -146,9 +146,9 @@ def build_synthetic_table(df_syn: pd.DataFrame) -> None:
             ok = sub[sub["converged"]]
             records.append(
                 {
-                    "RMSE to truth": f"{ok['rmse_true'].mean():.3f}"
-                    if len(ok)
-                    else "--",
+                    "RMSE to truth": (
+                        f"{ok['rmse_true'].mean():.3f}" if len(ok) else "--"
+                    ),
                     "Brier": f"{ok['brier'].mean():.3f}" if len(ok) else "--",
                     "NLL": f"{ok['nll'].mean():.3f}" if len(ok) else "--",
                     "Rank rate": f"{ok['rank_rate'].mean():.3f}" if len(ok) else "--",
@@ -204,12 +204,13 @@ def build_real_summary_table(df_real: pd.DataFrame) -> None:
             records.append(
                 {
                     "Conv. (\\%)": f"{conv:.1f}",
+                    "Pairs": len(common),
                     "$\\Delta$Brier ($\\times 10^3$)": db_str,
                     "$\\Delta$NLL ($\\times 10^3$)": dn_str,
                     "AUROC": f"{ok['auroc'].mean():.3f}" if len(ok) else "--",
-                    "Rank (\\%)": f"{ok['rank_rate'].mean() * 100:.1f}"
-                    if len(ok)
-                    else "--",
+                    "Rank (\\%)": (
+                        f"{ok['rank_rate'].mean() * 100:.1f}" if len(ok) else "--"
+                    ),
                     "Max viol.": f"{ok['max_viol'].mean():.3f}" if len(ok) else "--",
                     "Col err": (
                         f"{ok['col_err'].mean():.2f}"
@@ -224,7 +225,7 @@ def build_real_summary_table(df_real: pd.DataFrame) -> None:
         index=pd.MultiIndex.from_tuples(idx_tuples, names=["Regime", "Method"]),
     )
     (GEN_DIR / "real_summary_table.tex").write_text(
-        style_to_latex(frame, column_format="llrrrrrrr", escape_cols=False)
+        style_to_latex(frame, column_format="llrrrrrrrr", escape_cols=False)
     )
 
 
@@ -248,12 +249,12 @@ def build_real_by_dataset_table(df_real: pd.DataFrame) -> None:
                         "Brier": f"{ok['brier'].mean():.3f}" if len(ok) else "--",
                         "NLL": f"{ok['nll'].mean():.3f}" if len(ok) else "--",
                         "AUROC": f"{ok['auroc'].mean():.3f}" if len(ok) else "--",
-                        "Rank rate": f"{ok['rank_rate'].mean():.3f}"
-                        if len(ok)
-                        else "--",
-                        "Max viol.": f"{ok['max_viol'].mean():.3f}"
-                        if len(ok)
-                        else "--",
+                        "Rank rate": (
+                            f"{ok['rank_rate'].mean():.3f}" if len(ok) else "--"
+                        ),
+                        "Max viol.": (
+                            f"{ok['max_viol'].mean():.3f}" if len(ok) else "--"
+                        ),
                         "Conv. (%)": f"{conv:.1f}",
                     }
                 )
@@ -276,7 +277,7 @@ def build_real_by_dataset_table(df_real: pd.DataFrame) -> None:
             column_format="llrrrrrr",
             caption=(
                 "Mean real-data benchmark performance by dataset and shift regime "
-                "(averaged across four model families and ten seeds; converged solves only; "
+                "(averaged across four model families and available seeds; converged solves only; "
                 r"KL soft uses $\lambda=2$). ``--'' indicates zero converged solves."
             ),
             label="tab:real_by_dataset",
@@ -405,9 +406,9 @@ def build_figures(
             for m_idx, model in enumerate(MODEL_ORDER):
                 ax = axes[r_idx, m_idx]
                 sub_m = sub_r[sub_r["model"] == model]
-                ipf_m = sub_m[sub_m["method"] == "ipf"].set_index(["dataset", "seed"])[
-                    "brier"
-                ]
+                ipf_m = sub_m[
+                    (sub_m["method"] == "ipf") & sub_m["converged"]
+                ].set_index(["dataset", "seed"])["brier"]
                 for k, meth in enumerate(comp_methods):
                     mm = sub_m[
                         (sub_m["method"] == meth) & sub_m["converged"]
@@ -674,6 +675,34 @@ def write_macros(df_syn: pd.DataFrame, df_real: pd.DataFrame) -> None:
         macros[f"CovOver{mtag}Rank"] = (
             f"{ok['rank_rate'].mean() * 100:.1f}" if len(ok) else "--"
         )
+
+    # Separate the effects of temperature scaling and the order penalty.
+    for regime, tag in (("covariate_shift", "Cov"), ("label_shift", "Lab")):
+        data = df_real[df_real["regime"] == regime]
+        scores = data[data["converged"]].pivot(
+            index=["dataset", "model", "seed"],
+            columns="method",
+            values=["brier", "rank_rate", "nll"],
+        )
+        brier = scores["brier"] * 1000
+        gain = (brier["temp_ipf"] - brier["temp_kl_soft"]).dropna()
+        macros[tag + "Pairs"] = str(len(gain))
+        macros[tag + "OrderGain"] = f"{gain.mean():+.2f}"
+        if tag == "Cov":
+            if brier[["ipf", "temp_ipf"]].isna().any().any():
+                raise ValueError("The fallback requires both IPF baselines")
+            scaling = brier.loc[gain.index, "ipf"] - brier.loc[gain.index, "temp_ipf"]
+            macros["ScalingGain"] = f"{scaling.mean():+.2f}"
+            macros["CombinedGain"] = f"{(scaling + gain).mean():+.2f}"
+            macros["FallbackGain"] = f"{gain.sum() / len(brier):+.2f}"
+            for model, values in gain.groupby(level="model"):
+                macros["OrderGain" + model] = f"{values.mean():+.2f}"
+            paired = scores.loc[gain.index]
+            change = paired.xs("temp_kl_soft", axis=1, level=1) - paired.xs(
+                "temp_ipf", axis=1, level=1
+            )
+            macros["OrderRank"] = f"{change['rank_rate'].mean() * 100:+.2f}"
+            macros["OrderNll"] = f"{change['nll'].mean() * 1000:+.2f}"
 
     (GEN_DIR / "numbers.tex").write_text(
         "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in sorted(macros.items()))
