@@ -6,9 +6,10 @@
 import importlib
 import io
 import sys
-import tomllib  # Python 3.11+
 from contextlib import redirect_stdout
 from pathlib import Path
+
+from py_canon.sphinx import configure
 
 # Add parent directory to path
 docs_dir = Path(__file__).parent
@@ -16,35 +17,9 @@ project_root = docs_dir.parent.parent
 sys.path.insert(0, str(project_root))
 sys.path.insert(0, str(docs_dir.parent / "examples"))
 
-# Read metadata from pyproject.toml
-pyproject_path = project_root / "pyproject.toml"
-with pyproject_path.open("rb") as f:
-    pyproject_data = tomllib.load(f)
+configure(globals())
+extensions = [*globals()["extensions"], "sphinx.ext.mathjax"]
 
-# -- Project information -----------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
-
-project = pyproject_data["project"]["name"]
-author = pyproject_data["project"]["authors"][0]["name"]
-release = version = pyproject_data["project"]["version"]
-project_copyright = f"2024, {author}"
-
-# -- General configuration ---------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
-
-extensions = [
-    "sphinx.ext.autodoc",
-    "sphinx.ext.autosummary",
-    "sphinx.ext.viewcode",
-    "sphinx.ext.napoleon",
-    "sphinx.ext.intersphinx",
-    "sphinx.ext.mathjax",
-    "sphinx.ext.doctest",
-    "sphinx_copybutton",
-    "myst_parser",
-]
-
-templates_path = ["_templates"]
 exclude_patterns = []
 
 # -- Options for HTML output -------------------------------------------------
