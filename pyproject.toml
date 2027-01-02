@@ -23,9 +23,9 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
 dependencies = [
-  "numpy>=2.1.0",
+  "numpy>=2.3.2",
   # scipy.optimize.isotonic_regression arrived in 1.12.
-  "scipy>=1.14.1",
+  "scipy>=1.16.1",
   "clarabel>=0.11.1",
 ]
 
