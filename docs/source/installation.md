@@ -2,9 +2,9 @@
 
 ## Requirements
 
-* Python 3.13 or higher
-* `numpy>=2.1.0`
-* `scipy>=1.14.1`
+* Python 3.14 or higher
+* `numpy>=2.3.2`
+* `scipy>=1.16.1`
 * `clarabel>=0.11.1`
 
 ## Install from PyPI
