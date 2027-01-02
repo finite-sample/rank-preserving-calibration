@@ -9,7 +9,7 @@ description = "Adjust multiclass probabilities to match known class totals witho
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 authors = [
   { name = "Gaurav Sood" },
 ]
@@ -18,14 +18,14 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
 dependencies = [
-  "numpy>=2.1.0",
+  "numpy>=2.3.2",
   # scipy.optimize.isotonic_regression arrived in 1.12.
-  "scipy>=1.14.1",
+  "scipy>=1.16.1",
   "clarabel>=0.11.1",
 ]
 
@@ -77,7 +77,7 @@ docs = [
 
 [tool.ruff]
 line-length = 88
-target-version = "py313"
+target-version = "py314"
 exclude = ["**/.*", "build/", "dist/", "venv/", ".venv/", "ms/"]
 
 [tool.ruff.lint]
@@ -173,4 +173,4 @@ reportMissingTypeStubs = false
 reportUnusedImport = true
 reportUnusedFunction = false
 reportUnusedVariable = true
-pythonVersion = "3.13"
+pythonVersion = "3.14"
