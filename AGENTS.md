@@ -108,9 +108,9 @@ uv sync
 # Install with all optional dependencies
 uv sync --all-extras
 
-# Core dependency: numpy>=1.20
+# Core dependencies: numpy>=2.3.2, scipy>=1.16.1, clarabel>=0.11.1
 # Testing dependencies: pytest>=7.0, pytest-cov, hypothesis
-# Example dependencies: scipy>=1.0, matplotlib>=3.0, jupyter, seaborn, scikit-learn
+# Example dependencies: matplotlib>=3.0, jupyter, seaborn, scikit-learn
 ```
 
 ### Linting and Formatting
@@ -304,7 +304,7 @@ CI, docs and releases run through the shared py-canon reusable workflows; the
 files in `.github/workflows/` are thin shims that pass this repo's inputs.
 
 - `ci.yml` -> `reusable-ci`: ruff lint and format, pyright, pydoclint,
-  `preen check --strict`, the test suite on Python 3.12 and 3.14 with a
+  `preen check --strict`, the test suite on Python 3.14 and 3.15 with a
   coverage floor, and a wheel that is built, `twine check`ed and re-tested in a
   clean environment.
 - `docs.yml` -> `reusable-docs`: `sphinx-build -W` over `docs/source`, deployed
