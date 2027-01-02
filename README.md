@@ -14,7 +14,7 @@ Adjust a table of probabilities to known class shares. Check which comparisons c
 python -m pip install --upgrade rank-preserving-calibration
 ```
 
-Requires Python 3.13 or later. Pip installs NumPy, SciPy and Clarabel automatically.
+Requires Python 3.14 or later. Pip installs NumPy, SciPy and Clarabel automatically.
 
 ## Which problem are you solving?
 
